@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "166769499059",
+    "project_id": "glucohero-2d33d",
+    "storage_bucket": "glucohero-2d33d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:166769499059:android:cc3882def502a608ed89c6",
+        "android_client_info": {
+          "package_name": "com.glucohero.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBOYwQGuSXqr7Rt75uMgvyzlmiX6qC-xvo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
