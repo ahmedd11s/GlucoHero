@@ -1,0 +1,160 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function parentIsVerified() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'parent'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+
+    match /support_requests/{requestId} {
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.kind in ['استفسار', 'اقتراح تطوير']
+        && request.resource.data.status == 'new'
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 8
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'kind', 'subject',
+          'message', 'status', 'createdAt'
+        ]);
+
+      allow read, update, delete: if false;
+    }
+
+    match /users/{userId} {
+
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.role in [
+          'child', 'parent', 'teacher', 'specialist'
+        ]
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'email', 'role', 'status',
+          'createdAt', 'parentEmail', 'avatar'
+        ])
+        && (
+          (
+            request.resource.data.role == 'parent'
+            && request.resource.data.status == 'active'
+            && !('parentEmail' in request.resource.data)
+          )
+          ||
+          (
+            request.resource.data.role == 'child'
+            && request.resource.data.status == 'pending_parent_approval'
+            && request.resource.data.parentEmail is string
+            && request.resource.data.parentEmail.size() > 0
+          )
+          ||
+          (
+            request.resource.data.role in ['teacher', 'specialist']
+            && request.resource.data.status == 'pending_verification'
+            && !('parentEmail' in request.resource.data)
+          )
+        );
+
+      allow get: if (
+          signedIn() && request.auth.uid == userId
+        ) || (
+          parentIsVerified()
+          && resource.data.role == 'child'
+          && resource.data.parentEmail == request.auth.token.email
+        );
+
+      allow list: if parentIsVerified()
+        && resource.data.role == 'child'
+        && resource.data.parentEmail == request.auth.token.email;
+
+      allow update: if (
+          signedIn()
+          && request.auth.uid == userId
+          && resource.data.role == 'child'
+          && resource.data.status == 'pending_parent_approval'
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['avatar', 'gender', 'characterId'])
+        ) || (
+          parentIsVerified()
+          && resource.data.role == 'child'
+          && resource.data.parentEmail == request.auth.token.email
+          && resource.data.status == 'pending_parent_approval'
+          && request.resource.data.parentUid == request.auth.uid
+          && request.resource.data.status in ['active', 'rejected']
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'status', 'parentUid', 'approvedAt', 'rejectedAt'
+              ])
+        );
+
+      allow delete: if false;
+    }
+
+    // تقدم الطفل: users/{uid}/progress/main
+    match /users/{userId}/progress/{docId} {
+
+      function childIsActive() {
+        let u = get(/databases/$(database)/documents/users/$(userId)).data;
+        return u.role == 'child' && u.status == 'active';
+      }
+
+      function validProgress(d) {
+        return d.keys().hasOnly([
+            'points', 'completedLevels', 'streak', 'lastActiveDate',
+            'tasksDate', 'tasks', 'bestGameScore', 'gameRewardDate',
+            'missedQuestionIds', 'updatedAt'
+          ])
+          && d.points is int && d.points >= 0 && d.points <= 100000
+          && d.completedLevels is int && d.completedLevels >= 0 && d.completedLevels <= 20
+          && d.streak is int && d.streak >= 0 && d.streak <= 10000
+          && d.lastActiveDate is string && d.lastActiveDate.size() <= 10
+          && d.tasksDate is string && d.tasksDate.size() <= 10
+          && d.tasks is list && d.tasks.size() <= 10
+          && d.bestGameScore is int && d.bestGameScore >= 0 && d.bestGameScore <= 20
+          && d.gameRewardDate is string && d.gameRewardDate.size() <= 10
+          && d.missedQuestionIds is list && d.missedQuestionIds.size() <= 150
+          && d.updatedAt is timestamp;
+      }
+
+      // الطفل يقرأ تقدمه، وولي الأمر المرتبط يقرأ تقدم طفله
+      allow get: if (signedIn() && request.auth.uid == userId)
+        || (
+          parentIsVerified()
+          && get(/databases/$(database)/documents/users/$(userId)).data.parentEmail
+              == request.auth.token.email
+        );
+
+      allow list: if false;
+
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && docId == 'main'
+        && childIsActive()
+        && validProgress(request.resource.data)
+        && request.resource.data.points <= 5000;
+
+      // حدود زيادة معقولة في كل كتابة (حماية بسيطة من التلاعب)
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && docId == 'main'
+        && childIsActive()
+        && validProgress(request.resource.data)
+        && request.resource.data.points <= resource.data.points + 300
+        && request.resource.data.completedLevels <= resource.data.completedLevels + 1;
+
+      allow delete: if false;
+    }
+  }
+}
