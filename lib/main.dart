@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/widgets.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'hero_game_screen.dart';
+import 'progress_service.dart';
+import 'quiz_bank.dart';
+import 'quiz_screen.dart';
 
 import 'firebase_options.dart';
 
@@ -14,9 +17,9 @@ Future<void> main() async {
   runApp(const GlucoHeroApp());
 }
 
-const purple = Color(0xFF7651B5);
-const green = Color(0xFF42A879);
-const background = Color(0xFFF8F5FF);
+const forestGreen = Color(0xFF3F8068);
+const green = Color(0xFF5B9B78);
+const background = Color(0xFFF4F8F4);
 
 class GlucoHeroApp extends StatelessWidget {
   const GlucoHeroApp({super.key});
@@ -30,13 +33,13 @@ class GlucoHeroApp extends StatelessWidget {
         useMaterial3: true,
         scaffoldBackgroundColor: background,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: purple,
-          primary: purple,
+          seedColor: forestGreen,
+          primary: forestGreen,
           secondary: green,
         ),
         appBarTheme: const AppBarTheme(
           backgroundColor: background,
-          foregroundColor: purple,
+          foregroundColor: forestGreen,
           centerTitle: true,
         ),
       ),
@@ -62,14 +65,14 @@ class WelcomeScreen extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.favorite, size: 100, color: purple),
+              const Icon(Icons.favorite, size: 100, color: forestGreen),
               const SizedBox(height: 20),
               const Text(
                 'GlucoHero',
                 style: TextStyle(
                   fontSize: 38,
                   fontWeight: FontWeight.bold,
-                  color: purple,
+                  color: forestGreen,
                 ),
               ),
               const SizedBox(height: 12),
@@ -91,9 +94,238 @@ class WelcomeScreen extends StatelessWidget {
                 },
                 child: const Text('ابدأ رحلتك'),
               ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 52),
+                  foregroundColor: forestGreen,
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const LoginScreen()),
+                  );
+                },
+                child: const Text('لدي حساب بالفعل - تسجيل الدخول'),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// Login Screen
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool loading = false;
+
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> resetPassword() async {
+    final address = email.text.trim();
+    if (address.isEmpty) {
+      showMessage(context, 'اكتب بريدك الإلكتروني أولاً');
+      return;
+    }
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: address);
+      if (mounted)
+        showMessage(
+          context,
+          'أرسلنا رابط استعادة كلمة المرور إلى بريدك الإلكتروني',
+        );
+    } on FirebaseAuthException catch (e) {
+      if (mounted)
+        showMessage(
+          context,
+          e.code == 'invalid-email'
+              ? 'البريد الإلكتروني غير صحيح'
+              : 'تعذر إرسال رابط الاستعادة: ${e.message ?? e.code}',
+        );
+    }
+  }
+
+  Future<void> login() async {
+    if (email.text.trim().isEmpty || password.text.isEmpty) {
+      showMessage(context, 'اكتب البريد الإلكتروني وكلمة المرور');
+      return;
+    }
+
+    setState(() => loading = true);
+    try {
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email.text.trim(),
+        password: password.text,
+      );
+
+      final user = credential.user!;
+      final profile = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      if (!profile.exists) {
+        await FirebaseAuth.instance.signOut();
+        throw Exception('بيانات الحساب غير موجودة');
+      }
+
+      final data = profile.data()!;
+      final role = data['role'] as String? ?? '';
+      final status = data['status'] as String? ?? '';
+
+      if (role == 'parent' && !user.emailVerified) {
+        await user.sendEmailVerification();
+        await FirebaseAuth.instance.signOut();
+        if (mounted) {
+          showMessage(
+            context,
+            'لازم تتحقق من بريدك أولاً. أرسلنا لك رابط تحقق جديد.',
+          );
+        }
+        return;
+      }
+
+      if (role == 'child' && status != 'active') {
+        await FirebaseAuth.instance.signOut();
+        if (mounted) {
+          showMessage(
+            context,
+            status == 'rejected'
+                ? 'طلب انضمامك مرفوض. تواصل مع ولي أمرك.'
+                : 'حسابك ينتظر موافقة ولي الأمر.',
+          );
+        }
+        return;
+      }
+
+      if (role == 'teacher' || role == 'specialist') {
+        if (status != 'active') {
+          await FirebaseAuth.instance.signOut();
+          if (mounted) {
+            showMessage(context, 'حسابك ما زال في انتظار مراجعة الإدارة.');
+          }
+          return;
+        }
+      }
+
+      if (!mounted) return;
+
+      if (role == 'child') {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ChildDashboardScreen(
+              childName: data['name'] as String? ?? 'البطل',
+              avatar: data['avatar'] as String? ?? '🦸',
+            ),
+          ),
+          (_) => false,
+        );
+      } else {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DashboardScreen(
+              role: role,
+              userName: data['name'] as String? ?? 'مستخدم',
+            ),
+          ),
+          (_) => false,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      final message =
+          e.code == 'user-not-found' ||
+              e.code == 'wrong-password' ||
+              e.code == 'invalid-credential'
+          ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة'
+          : e.code == 'invalid-email'
+          ? 'البريد الإلكتروني غير صحيح'
+          : 'تعذر تسجيل الدخول: ${e.message ?? e.code}';
+      showMessage(context, message);
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, 'تعذر تسجيل الدخول: ${e.toString()}');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('تسجيل الدخول')),
+      body: ListView(
+        padding: const EdgeInsets.all(22),
+        children: [
+          const Icon(Icons.lock_person, size: 75, color: forestGreen),
+          const SizedBox(height: 20),
+          const Text(
+            'أهلاً بعودتك إلى GlucoHero',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.bold,
+              color: forestGreen,
+            ),
+          ),
+          const SizedBox(height: 25),
+          TextField(
+            controller: email,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'البريد الإلكتروني',
+              prefixIcon: Icon(Icons.email),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 15),
+          TextField(
+            controller: password,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'كلمة المرور',
+              prefixIcon: Icon(Icons.lock),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 25),
+          ElevatedButton(
+            style: buttonStyle(),
+            onPressed: loading ? null : login,
+            child: Text(loading ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'),
+          ),
+          TextButton.icon(
+            onPressed: loading ? null : resetPassword,
+            icon: const Icon(Icons.lock_reset),
+            label: const Text('نسيت كلمة المرور؟'),
+          ),
+          TextButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
+            ),
+            icon: const Icon(Icons.support_agent),
+            label: const Text('الدعم الفني والمساعدة'),
+          ),
+        ],
       ),
     );
   }
@@ -126,7 +358,11 @@ class AccountTypeScreen extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 15),
             child: ListTile(
               contentPadding: const EdgeInsets.all(18),
-              leading: Icon(item['icon'] as IconData, color: purple, size: 35),
+              leading: Icon(
+                item['icon'] as IconData,
+                color: forestGreen,
+                size: 35,
+              ),
               title: Text(
                 item['name'] as String,
                 style: const TextStyle(
@@ -230,6 +466,18 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           'parentEmail': parentEmail.text.trim().toLowerCase(),
       });
 
+      if (widget.role == 'parent') {
+        await user.sendEmailVerification();
+        await FirebaseAuth.instance.signOut();
+        if (!mounted) return;
+        showMessage(
+          context,
+          'تم إنشاء حساب ولي الأمر. افتح بريدك الإلكتروني واضغط رابط التحقق، ثم سجّل الدخول.',
+        );
+        Navigator.popUntil(context, (route) => route.isFirst);
+        return;
+      }
+
       if (!mounted) return;
 
       showMessage(context, 'تم إنشاء الحساب وحفظ البيانات بنجاح');
@@ -294,7 +542,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             style: TextStyle(
               fontSize: 25,
               fontWeight: FontWeight.bold,
-              color: purple,
+              color: forestGreen,
             ),
           ),
           const SizedBox(height: 22),
@@ -352,6 +600,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
 // Avatar Screen
 
+class CharacterChoice {
+  final String id;
+  final String name;
+  final String emoji;
+  final String gender;
+
+  const CharacterChoice({
+    required this.id,
+    required this.name,
+    required this.emoji,
+    required this.gender,
+  });
+}
+
 class AvatarScreen extends StatefulWidget {
   final String childName;
   final String parentEmail;
@@ -367,72 +629,329 @@ class AvatarScreen extends StatefulWidget {
 }
 
 class _AvatarScreenState extends State<AvatarScreen> {
-  String selectedAvatar = '🦸';
+  String selectedGender = 'boy';
+  String selectedCharacterId = 'boy_hero';
 
-  final avatars = ['🦸', '🦸‍♀️', '🐼', '🦊', '🐻', '🐯'];
+  static const List<CharacterChoice> characters = [
+    CharacterChoice(
+      id: 'boy_hero',
+      name: 'البطل',
+      emoji: '🦸🏻‍♂️',
+      gender: 'boy',
+    ),
+    CharacterChoice(
+      id: 'boy_space',
+      name: 'رائد الفضاء',
+      emoji: '🧑🏻‍🚀',
+      gender: 'boy',
+    ),
+    CharacterChoice(
+      id: 'boy_wizard',
+      name: 'الساحر',
+      emoji: '🧙🏻‍♂️',
+      gender: 'boy',
+    ),
+    CharacterChoice(
+      id: 'boy_ninja',
+      name: 'النينجا',
+      emoji: '🥷🏻',
+      gender: 'boy',
+    ),
+    CharacterChoice(id: 'boy_lion', name: 'الأسد', emoji: '🦁', gender: 'boy'),
+    CharacterChoice(
+      id: 'boy_panda',
+      name: 'الباندا',
+      emoji: '🐼',
+      gender: 'boy',
+    ),
+    CharacterChoice(
+      id: 'girl_hero',
+      name: 'البطلة',
+      emoji: '🦸🏻‍♀️',
+      gender: 'girl',
+    ),
+    CharacterChoice(
+      id: 'girl_space',
+      name: 'رائدة الفضاء',
+      emoji: '👩🏻‍🚀',
+      gender: 'girl',
+    ),
+    CharacterChoice(
+      id: 'girl_fairy',
+      name: 'الجنية',
+      emoji: '🧚🏻‍♀️',
+      gender: 'girl',
+    ),
+    CharacterChoice(
+      id: 'girl_ninja',
+      name: 'النينجا',
+      emoji: '🥷🏻',
+      gender: 'girl',
+    ),
+    CharacterChoice(
+      id: 'girl_fox',
+      name: 'الثعلبة',
+      emoji: '🦊',
+      gender: 'girl',
+    ),
+    CharacterChoice(
+      id: 'girl_bear',
+      name: 'الدبوبة',
+      emoji: '🐻',
+      gender: 'girl',
+    ),
+  ];
+
+  List<CharacterChoice> get visibleCharacters =>
+      characters.where((c) => c.gender == selectedGender).toList();
+
+  CharacterChoice get selectedCharacter =>
+      characters.firstWhere((c) => c.id == selectedCharacterId);
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('اختر شخصيتك')),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            const Text(
-              'اختار البطل اللي هيمثلك!',
-              style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-                color: purple,
-              ),
-            ),
-            const SizedBox(height: 25),
-            Expanded(
-              child: GridView.count(
-                crossAxisCount: 2,
-                children: avatars.map((avatar) {
-                  final selected = selectedAvatar == avatar;
+    final colors = selectedGender == 'boy'
+        ? const [Color(0xFF70A9D8), Color(0xFF397A9F)]
+        : const [Color(0xFFE9A8B9), Color(0xFFB86D91)];
 
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        selectedAvatar = avatar;
-                      });
-                    },
-                    child: Card(
-                      color: selected
-                          ? purple.withValues(alpha: 0.15)
-                          : Colors.white,
-                      child: Center(
-                        child: Text(
-                          avatar,
-                          style: const TextStyle(fontSize: 65),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
+    return Scaffold(
+      backgroundColor: const Color(0xFFF2F8F3),
+      appBar: AppBar(
+        title: const Text('اصنع بطلك'),
+        backgroundColor: const Color(0xFFF2F8F3),
+        foregroundColor: forestGreen,
+        elevation: 0,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: colors,
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
               ),
+              borderRadius: BorderRadius.circular(28),
+              boxShadow: [
+                BoxShadow(
+                  color: colors.last.withValues(alpha: 0.25),
+                  blurRadius: 18,
+                  offset: const Offset(0, 9),
+                ),
+              ],
             ),
-            ElevatedButton(
-              style: buttonStyle(),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ParentApprovalScreen(
-                      childName: widget.childName,
-                      parentEmail: widget.parentEmail,
-                      avatar: selectedAvatar,
+            child: Column(
+              children: [
+                const Text(
+                  'أهلاً بك في عالم الأبطال!',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 23,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'اختار شكلك وشخصيتك يا ${widget.childName}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: 125,
+                  height: 125,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.65),
+                      width: 3,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x33000000),
+                        blurRadius: 15,
+                        offset: Offset(0, 7),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Text(
+                      selectedCharacter.emoji,
+                      style: const TextStyle(fontSize: 76),
                     ),
                   ),
-                );
-              },
-              child: const Text('تأكيد الشخصية'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  selectedCharacter.name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            'أولاً: اختار شخصيتك',
+            style: TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.bold,
+              color: forestGreen,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _genderButton(
+                  label: 'ولد 👦',
+                  value: 'boy',
+                  color: const Color(0xFF397A9F),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _genderButton(
+                  label: 'بنت 👧',
+                  value: 'girl',
+                  color: const Color(0xFFB86D91),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            'ثانياً: اختار بطلك المفضل',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: forestGreen,
+            ),
+          ),
+          const SizedBox(height: 12),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: visibleCharacters.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              childAspectRatio: 0.95,
+            ),
+            itemBuilder: (context, index) {
+              final character = visibleCharacters[index];
+              final selected = selectedCharacterId == character.id;
+
+              return GestureDetector(
+                onTap: () {
+                  setState(() => selectedCharacterId = character.id);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(23),
+                    border: Border.all(
+                      color: selected ? forestGreen : Colors.transparent,
+                      width: 3,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: selected
+                            ? forestGreen.withValues(alpha: 0.18)
+                            : Colors.black.withValues(alpha: 0.06),
+                        blurRadius: selected ? 14 : 8,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        character.emoji,
+                        style: const TextStyle(fontSize: 58),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        character.name,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: forestGreen,
+                        ),
+                      ),
+                      if (selected)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 5),
+                          child: Icon(Icons.check_circle, color: forestGreen),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 20),
+          ElevatedButton(
+            style: buttonStyle(),
+            onPressed: () {
+              final character = selectedCharacter;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ParentApprovalScreen(
+                    childName: widget.childName,
+                    parentEmail: widget.parentEmail,
+                    avatar: character.emoji,
+                    gender: selectedGender,
+                    characterId: character.id,
+                  ),
+                ),
+              );
+            },
+            child: const Text('تأكيد شخصيتي والانتقال'),
+          ),
+          const SizedBox(height: 18),
+        ],
+      ),
+    );
+  }
+
+  Widget _genderButton({
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    final selected = selectedGender == value;
+
+    return ElevatedButton(
+      onPressed: () {
+        setState(() {
+          selectedGender = value;
+          selectedCharacterId = visibleCharacters.first.id;
+        });
+      },
+      style: ElevatedButton.styleFrom(
+        backgroundColor: selected ? color : Colors.white,
+        foregroundColor: selected ? Colors.white : color,
+        elevation: selected ? 4 : 0,
+        minimumSize: const Size.fromHeight(54),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(17),
+          side: BorderSide(color: color, width: 1.5),
         ),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
       ),
     );
   }
@@ -440,17 +959,59 @@ class _AvatarScreenState extends State<AvatarScreen> {
 
 // Parent Approval Screen
 
-class ParentApprovalScreen extends StatelessWidget {
+class ParentApprovalScreen extends StatefulWidget {
   final String childName;
   final String parentEmail;
   final String avatar;
+  final String gender;
+  final String characterId;
 
   const ParentApprovalScreen({
     super.key,
     required this.childName,
     required this.parentEmail,
     required this.avatar,
+    required this.gender,
+    required this.characterId,
   });
+
+  @override
+  State<ParentApprovalScreen> createState() => _ParentApprovalScreenState();
+}
+
+class _ParentApprovalScreenState extends State<ParentApprovalScreen> {
+  bool sending = false;
+  bool sent = false;
+
+  Future<void> sendRequest() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      showMessage(context, 'انتهت جلسة الطفل. سجّل الدخول مرة أخرى.');
+      return;
+    }
+
+    setState(() => sending = true);
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).update(
+        {
+          'avatar': widget.avatar,
+          'gender': widget.gender,
+          'characterId': widget.characterId,
+        },
+      );
+      if (!mounted) return;
+      setState(() => sent = true);
+      showMessage(
+        context,
+        'تم حفظ طلب الموافقة. على ولي الأمر تسجيل الدخول والتحقق من بريده لمراجعته.',
+      );
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+      showMessage(context, 'تعذر حفظ الطلب: ${e.message ?? e.code}');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -462,14 +1023,14 @@ class ParentApprovalScreen extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(avatar, style: const TextStyle(fontSize: 75)),
+              Text(widget.avatar, style: const TextStyle(fontSize: 75)),
               const SizedBox(height: 15),
               Text(
-                'أهلاً يا $childName',
+                'أهلاً يا ${widget.childName}',
                 style: const TextStyle(
                   fontSize: 25,
                   fontWeight: FontWeight.bold,
-                  color: purple,
+                  color: forestGreen,
                 ),
               ),
               const SizedBox(height: 15),
@@ -479,20 +1040,27 @@ class ParentApprovalScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 17),
               ),
               const SizedBox(height: 15),
-              Text(parentEmail, style: const TextStyle(color: purple)),
+              Text(
+                widget.parentEmail,
+                style: const TextStyle(color: forestGreen),
+              ),
               const SizedBox(height: 25),
               ElevatedButton(
                 style: buttonStyle(),
-                onPressed: () {
-                  showMessage(context, 'تم تسجيل طلب الموافقة تجريبيًا');
-                },
-                child: const Text('إرسال طلب الموافقة'),
+                onPressed: sending || sent ? null : sendRequest,
+                child: Text(
+                  sending
+                      ? 'جارٍ إرسال الطلب...'
+                      : sent
+                      ? 'تم إرسال الطلب'
+                      : 'إرسال طلب الموافقة',
+                ),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 52),
-                  foregroundColor: purple,
+                  foregroundColor: forestGreen,
                 ),
                 icon: const Icon(Icons.preview),
                 label: const Text('معاينة لوحة الطفل - تجريبية فقط'),
@@ -501,8 +1069,8 @@ class ParentApprovalScreen extends StatelessWidget {
                     context,
                     MaterialPageRoute(
                       builder: (_) => ChildDashboardScreen(
-                        childName: childName,
-                        avatar: avatar,
+                        childName: widget.childName,
+                        avatar: widget.avatar,
                       ),
                     ),
                   );
@@ -514,6 +1082,284 @@ class ParentApprovalScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+// Help, support, contact and about screens
+
+class SupportCenterScreen extends StatelessWidget {
+  const SupportCenterScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final faqs = <Map<String, String>>[
+      {
+        'q': 'كيف أربط حساب الطفل بولي الأمر؟',
+        'a': 'ينشئ الطفل حسابه باستخدام بريد ولي الأمر، ثم يسجل ولي الأمر الدخول ويوافق على طلب الربط.',
+      },
+      {
+        'q': 'ماذا أفعل إذا نسيت كلمة المرور؟',
+        'a': 'من شاشة تسجيل الدخول اختر «نسيت كلمة المرور؟» واكتب بريد الحساب لاستلام رابط الاستعادة.',
+      },
+      {
+        'q': 'هل يحدد التطبيق جرعات الأنسولين؟',
+        'a': 'لا. التطبيق مخصص للتذكير والمتابعة وفق الخطة التي يحددها الطبيب، ولا يصف جرعات أو يغيّر العلاج.',
+      },
+      {
+        'q': 'كيف أرسل اقتراحًا أو أبلغ عن مشكلة؟',
+        'a': 'استخدم «اتصل بنا» أو «اقتراحات التطوير» من هذه الصفحة.',
+      },
+    ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('المساعدة والدعم')),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5F1E8),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.support_agent, size: 42, color: forestGreen),
+                SizedBox(height: 8),
+                Text(
+                  'إحنا هنا لمساعدتك 💚',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                    color: forestGreen,
+                  ),
+                ),
+                SizedBox(height: 6),
+                Text('ابحث عن إجابة أو ابعتلنا رسالة من داخل التطبيق.'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.mail_outline, color: forestGreen),
+              title: const Text('اتصل بنا'),
+              subtitle: const Text('أرسل استفسارًا أو بلّغ عن مشكلة'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const ContactSupportScreen(kind: 'استفسار'),
+                ),
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.lightbulb_outline, color: forestGreen),
+              title: const Text('اقتراحات لتطوير التطبيق'),
+              subtitle: const Text('شاركنا أفكارك لتحسين GlucoHero'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      const ContactSupportScreen(kind: 'اقتراح تطوير'),
+                ),
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.info_outline, color: forestGreen),
+              title: const Text('من نحن'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AboutScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'أسئلة شائعة',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: forestGreen,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...faqs.map(
+            (item) => Card(
+              child: ExpansionTile(
+                title: Text(item['q']!),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(item['a']!),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ContactSupportScreen extends StatefulWidget {
+  final String kind;
+  const ContactSupportScreen({super.key, required this.kind});
+  @override
+  State<ContactSupportScreen> createState() => _ContactSupportScreenState();
+}
+
+class _ContactSupportScreenState extends State<ContactSupportScreen> {
+  final subject = TextEditingController();
+  final message = TextEditingController();
+  bool sending = false;
+
+  @override
+  void dispose() {
+    subject.dispose();
+    message.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      showMessage(context, 'سجّل الدخول أولاً لإرسال رسالتك');
+      return;
+    }
+    if (message.text.trim().length < 8) {
+      showMessage(context, 'اكتب تفاصيل أكثر من فضلك');
+      return;
+    }
+    setState(() => sending = true);
+    try {
+      await FirebaseFirestore.instance.collection('support_requests').add({
+        'uid': user.uid,
+        'email': user.email,
+        'kind': widget.kind,
+        'subject': subject.text.trim().isEmpty
+            ? widget.kind
+            : subject.text.trim(),
+        'message': message.text.trim(),
+        'status': 'new',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      if (!mounted) return;
+      showMessage(context, 'تم إرسال رسالتك بنجاح، شكرًا لتواصلك معنا');
+      Navigator.pop(context);
+    } on FirebaseException catch (e) {
+      if (mounted)
+        showMessage(context, 'تعذر إرسال الرسالة: ${e.message ?? e.code}');
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        widget.kind == 'اقتراح تطوير' ? 'اقتراحات التطوير' : 'اتصل بنا',
+      ),
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          widget.kind == 'اقتراح تطوير'
+              ? 'إيه الفكرة اللي تحب تشوفها في GlucoHero؟'
+              : 'اكتب لنا استفسارك أو المشكلة اللي قابلتك.',
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: forestGreen,
+          ),
+        ),
+        const SizedBox(height: 18),
+        TextField(
+          controller: subject,
+          decoration: const InputDecoration(
+            labelText: 'عنوان الرسالة (اختياري)',
+            border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.subject),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(
+          controller: message,
+          minLines: 5,
+          maxLines: 8,
+          decoration: const InputDecoration(
+            labelText: 'اكتب رسالتك هنا',
+            alignLabelWithHint: true,
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 18),
+        ElevatedButton.icon(
+          style: buttonStyle(),
+          onPressed: sending ? null : submit,
+          icon: const Icon(Icons.send),
+          label: Text(sending ? 'جارٍ الإرسال...' : 'إرسال'),
+        ),
+        const SizedBox(height: 10),
+        const Text(
+          'سيتم حفظ الرسالة لفريق التطبيق لمراجعتها. لا ترسل بيانات طبية حساسة أو كلمات مرور.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.black54, fontSize: 12),
+        ),
+      ],
+    ),
+  );
+}
+
+class AboutScreen extends StatelessWidget {
+  const AboutScreen({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('من نحن')),
+    body: ListView(
+      padding: const EdgeInsets.all(22),
+      children: const [
+        Icon(Icons.favorite_rounded, color: forestGreen, size: 64),
+        SizedBox(height: 14),
+        Text(
+          'GlucoHero',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.bold,
+            color: forestGreen,
+          ),
+        ),
+        SizedBox(height: 16),
+        Text(
+          'GlucoHero تطبيق تعليمي ومساند يهدف إلى مساعدة الأطفال وأسرهم على التعلم والمتابعة اليومية بطريقة مبسطة ومشجعة، من خلال شخصية سكريتو ومحتوى مناسب للأطفال.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16, height: 1.7),
+        ),
+        SizedBox(height: 14),
+        Text(
+          'التطبيق لا يستبدل الطبيب أو الفريق الطبي، ولا يقدم تشخيصًا أو يحدد جرعات العلاج.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: forestGreen,
+            height: 1.6,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 // User Dashboards
@@ -528,46 +1374,381 @@ class DashboardScreen extends StatelessWidget {
     required this.userName,
   });
 
-  String get title {
-    switch (role) {
-      case 'parent':
-        return 'لوحة ولي الأمر';
-      case 'teacher':
-        return 'لوحة المدرس';
-      default:
-        return 'لوحة الأخصائي';
-    }
+  Future<void> logout(BuildContext context) async {
+    await FirebaseAuth.instance.signOut();
+    if (!context.mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+      (_) => false,
+    );
   }
 
-  List<Map<String, dynamic>> get features {
-    if (role == 'parent') {
-      return [
-        {'name': 'ملف الطفل', 'icon': Icons.child_care},
-        {'name': 'متابعة تقدم الطفل', 'icon': Icons.trending_up},
-        {'name': 'التواصل مع المدرس', 'icon': Icons.chat},
-        {'name': 'التواصل مع الأخصائي', 'icon': Icons.medical_services},
-      ];
-    }
+  Future<void> updateChildStatus(
+    BuildContext context,
+    DocumentSnapshot<Map<String, dynamic>> child,
+    bool approve,
+  ) async {
+    final parent = FirebaseAuth.instance.currentUser;
+    if (parent == null) return;
 
-    if (role == 'teacher') {
-      return [
-        {'name': 'الطلاب المرتبطون بي', 'icon': Icons.groups},
-        {'name': 'الأنشطة التعليمية', 'icon': Icons.menu_book},
-        {'name': 'التواصل مع أولياء الأمور', 'icon': Icons.chat},
-      ];
+    try {
+      final updates = <String, dynamic>{
+        'status': approve ? 'active' : 'rejected',
+        'parentUid': parent.uid,
+        if (approve) 'approvedAt': FieldValue.serverTimestamp(),
+        if (!approve) 'rejectedAt': FieldValue.serverTimestamp(),
+      };
+      await child.reference.update(updates);
+      if (context.mounted) {
+        showMessage(
+          context,
+          approve ? 'تمت الموافقة وربط حساب الطفل' : 'تم رفض طلب الطفل',
+        );
+      }
+    } on FirebaseException catch (e) {
+      if (context.mounted) {
+        showMessage(context, 'تعذر تنفيذ العملية: ${e.message ?? e.code}');
+      }
     }
-
-    return [
-      {'name': 'المحتوى الطبي والنفسي', 'icon': Icons.library_books},
-      {'name': 'مراجعة المحتوى', 'icon': Icons.fact_check},
-      {'name': 'التواصل المصرح به', 'icon': Icons.chat},
-    ];
   }
 
   @override
   Widget build(BuildContext context) {
+    if (role == 'parent') {
+      final email =
+          FirebaseAuth.instance.currentUser?.email?.toLowerCase() ?? '';
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('لوحة ولي الأمر'),
+          actions: [
+            IconButton(
+              tooltip: 'تسجيل الخروج',
+              onPressed: () => logout(context),
+              icon: const Icon(Icons.logout),
+            ),
+          ],
+        ),
+        drawer: Drawer(
+          child: ListView(
+            children: [
+              DrawerHeader(
+                decoration: const BoxDecoration(color: forestGreen),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    const Icon(
+                      Icons.family_restroom,
+                      color: Colors.white,
+                      size: 40,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      userName,
+                      style: const TextStyle(color: Colors.white, fontSize: 20),
+                    ),
+                    Text(email, style: const TextStyle(color: Colors.white70)),
+                  ],
+                ),
+              ),
+              const ListTile(
+                leading: Icon(Icons.child_care),
+                title: Text('طلبات ربط الأطفال'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.psychology_alt_outlined),
+                title: const Text('الأخصائي النفسي'),
+                onTap: () => Navigator.pop(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.groups_2_outlined),
+                title: const Text('الأخصائي الاجتماعي'),
+                onTap: () => Navigator.pop(context),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.help_outline),
+                title: const Text('المساعدة والدعم الفني'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const SupportCenterScreen(),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.call_outlined),
+                title: const Text('اتصل بنا / أرسل رسالة'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const ContactSupportScreen(kind: 'استفسار'),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('من نحن'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AboutScreen()),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.lightbulb_outline),
+                title: const Text('اقتراحات لتطوير التطبيق'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const ContactSupportScreen(kind: 'اقتراح تطوير'),
+                  ),
+                ),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('تسجيل الخروج'),
+                onTap: () => logout(context),
+              ),
+            ],
+          ),
+        ),
+        body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('users')
+              .where('parentEmail', isEqualTo: email)
+              .where('role', isEqualTo: 'child')
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'تعذر تحميل طلبات الأطفال. تحقق من قواعد أمان Firebase.',
+                  ),
+                ),
+              );
+            }
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            final children = snapshot.data!.docs
+                .where((doc) => doc.data()['role'] == 'child')
+                .toList();
+
+            final pending = children
+                .where(
+                  (doc) => doc.data()['status'] == 'pending_parent_approval',
+                )
+                .toList();
+
+            final linked = children
+                .where((doc) => doc.data()['status'] == 'active')
+                .toList();
+
+            return ListView(
+              padding: const EdgeInsets.all(18),
+              children: [
+                Text(
+                  'مرحباً $userName ❤️',
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: forestGreen,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text('طلبات موافقة ولي الأمر'),
+                const SizedBox(height: 18),
+                if (pending.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'لا توجد طلبات معلّقة حاليًا. تأكد أن الطفل أدخل نفس بريد ولي الأمر.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ...pending.map((child) {
+                  final data = child.data();
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    child: Padding(
+                      padding: const EdgeInsets.all(15),
+                      child: Column(
+                        children: [
+                          Text(
+                            data['avatar'] as String? ?? '🦸',
+                            style: const TextStyle(fontSize: 48),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            data['name'] as String? ?? 'طفل',
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: forestGreen,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  style: buttonStyle(),
+                                  onPressed: () =>
+                                      updateChildStatus(context, child, true),
+                                  icon: const Icon(Icons.check),
+                                  label: const Text('موافقة'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      updateChildStatus(context, child, false),
+                                  icon: const Icon(Icons.close),
+                                  label: const Text('رفض'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                const SizedBox(height: 20),
+                Text(
+                  'الأطفال المرتبطون (${linked.length})',
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                    color: forestGreen,
+                  ),
+                ),
+                ...linked.map((child) {
+                  final data = child.data();
+                  return Card(
+                    child: ListTile(
+                      leading: Text(
+                        data['avatar'] as String? ?? '🦸',
+                        style: const TextStyle(fontSize: 30),
+                      ),
+                      title: Text(data['name'] as String? ?? 'طفل'),
+                      subtitle: ChildProgressSummary(childUid: child.id),
+                      trailing: const Icon(Icons.verified, color: forestGreen),
+                    ),
+                  );
+                }),
+              ],
+            );
+          },
+        ),
+      );
+    }
+
+    final title = role == 'teacher' ? 'لوحة المدرس' : 'لوحة الأخصائي';
+    final features = role == 'teacher'
+        ? [
+            'الطلاب المرتبطون بي',
+            'الأنشطة التعليمية',
+            'التواصل مع أولياء الأمور',
+          ]
+        : ['المحتوى الطبي والنفسي', 'مراجعة المحتوى', 'التواصل المصرح به'];
+
     return Scaffold(
       appBar: AppBar(title: Text(title)),
+      drawer: Drawer(
+        child: ListView(
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(color: forestGreen),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Icon(
+                    Icons.health_and_safety,
+                    color: Colors.white,
+                    size: 40,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    userName,
+                    style: const TextStyle(color: Colors.white, fontSize: 20),
+                  ),
+                  Text(title, style: const TextStyle(color: Colors.white70)),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.family_restroom),
+              title: const Text('ولي أمر الطفل'),
+              onTap: () => Navigator.pop(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.psychology_alt),
+              title: const Text('الأخصائي النفسي'),
+              onTap: () => Navigator.pop(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.groups_2),
+              title: const Text('الأخصائي الاجتماعي'),
+              onTap: () => Navigator.pop(context),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.help_outline),
+              title: const Text('المساعدة والدعم الفني'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.call_outlined),
+              title: const Text('اتصل بنا'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const ContactSupportScreen(kind: 'استفسار'),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('من نحن'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AboutScreen()),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.lightbulb_outline),
+              title: const Text('اقتراحات التطوير'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      const ContactSupportScreen(kind: 'اقتراح تطوير'),
+                ),
+              ),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('تسجيل الخروج'),
+              onTap: () => logout(context),
+            ),
+          ],
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -576,32 +1757,27 @@ class DashboardScreen extends StatelessWidget {
             style: const TextStyle(
               fontSize: 25,
               fontWeight: FontWeight.bold,
-              color: purple,
+              color: forestGreen,
             ),
           ),
           const SizedBox(height: 20),
-          ...features.map((feature) {
-            return Card(
+          ...features.map(
+            (feature) => Card(
               child: ListTile(
-                leading: Icon(feature['icon'] as IconData, color: purple),
-                title: Text(feature['name'] as String),
+                title: Text(feature),
                 trailing: const Icon(Icons.arrow_forward_ios),
-                onTap: () {
-                  showMessage(
-                    context,
-                    'هذه الخاصية ستُستكمل في مراحل التطوير القادمة',
-                  );
-                },
+                onTap: () => showMessage(
+                  context,
+                  'هذه الخاصية ستُستكمل في مراحل التطوير القادمة',
+                ),
               ),
-            );
-          }),
+            ),
+          ),
         ],
       ),
     );
   }
 }
-
-// Child Game Dashboard - Local Prototype
 
 class ChildDashboardScreen extends StatefulWidget {
   final String childName;
@@ -620,144 +1796,335 @@ class ChildDashboardScreen extends StatefulWidget {
 class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
   int points = 0;
   int completedLevels = 0;
+  bool isLoading = true;
+  List<int> completedDailyTasks = [];
+  ChildProgress progress = ChildProgress();
 
-  final List<Map<String, dynamic>> levels = [
+  // المراحل وأسئلتها في lib/quiz_bank.dart
+  final List<Map<String, dynamic>> levels = levelsMeta;
+
+  final List<Map<String, dynamic>> dailyTasks = [
     {
-      'title': 'أنا بطل GlucoHero',
-      'description': 'تعرف على رحلتك التعليمية',
-      'icon': Icons.emoji_events,
-      'question': 'من يساعدك في متابعة صحتك؟',
-      'answers': ['فريق الرعاية وولي أمري', 'أتخذ القرارات وحدي'],
-      'correct': 0,
+      'title': 'تعلم معلومة جديدة عن صحتك',
+      'icon': Icons.lightbulb_outline_rounded,
     },
     {
-      'title': 'عالمي الغذائي',
-      'description': 'تعلم معلومات عامة عن الغذاء المتوازن',
-      'icon': Icons.restaurant,
-      'question': 'ما التصرف الأفضل عند اختيار طعامك؟',
-      'answers': [
-        'أتعلم وأناقش اختياراتي مع ولي أمري',
-        'أتبع أي نصيحة من الإنترنت',
-      ],
-      'correct': 0,
+      'title': 'تحدث مع ولي أمرك عن يومك',
+      'icon': Icons.family_restroom_rounded,
     },
     {
-      'title': 'عاداتي اليومية',
-      'description': 'تعرف على العادات الصحية المفيدة',
-      'icon': Icons.directions_walk,
-      'question': 'إذا أردت تغيير عادة صحية، ماذا تفعل؟',
-      'answers': [
-        'أتحدث مع ولي أمري وفريق الرعاية',
-        'أغير خطتي العلاجية بنفسي',
-      ],
-      'correct': 0,
-    },
-    {
-      'title': 'أنا بطل المعرفة',
-      'description': 'اختبر ما تعلمته',
-      'icon': Icons.workspace_premium,
-      'question': 'أين أجد النصيحة الطبية المناسبة لي؟',
-      'answers': ['من الطبيب أو فريق الرعاية', 'من أي شخص على الإنترنت'],
-      'correct': 0,
+      'title': 'تعرف على عادة صحية مفيدة',
+      'icon': Icons.favorite_outline_rounded,
     },
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    loadProgress();
+  }
+
+  Future<void> loadProgress() async {
+    final loaded = await ProgressService.load(widget.childName);
+
+    if (!mounted) return;
+
+    setState(() {
+      progress = loaded;
+      points = loaded.points;
+      completedLevels = loaded.completedLevels.clamp(0, levels.length);
+      completedDailyTasks = List<int>.from(loaded.tasks);
+      isLoading = false;
+    });
+
+    if (!loaded.canSave) {
+      showMessage(
+        context,
+        'تعذر تحميل تقدمك المحفوظ. تأكد من الإنترنت ثم أعد فتح اللعبة.',
+      );
+    }
+  }
+
+  Future<void> saveProgress() async {
+    progress.points = points;
+    progress.completedLevels = completedLevels;
+    progress.tasks = List<int>.from(completedDailyTasks);
+    progress.tasksDate = ProgressService.today;
+    ProgressService.save(progress);
+  }
+
+  Future<void> completeDailyTask(int index) async {
+    if (completedDailyTasks.contains(index)) return;
+
+    setState(() {
+      completedDailyTasks.add(index);
+      points += 5;
+    });
+
+    await saveProgress();
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('رائع! حصلت على 5 نقاط ⭐')));
+  }
 
   Future<void> openLevel(int index) async {
     if (index > completedLevels) return;
 
     final level = levels[index];
 
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(level['title'] as String),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(level['description'] as String),
-              const SizedBox(height: 18),
-              Text(
-                level['question'] as String,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              ...(level['answers'] as List<String>).asMap().entries.map(
-                (entry) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: () {
-                        Navigator.pop(
-                          dialogContext,
-                          entry.key == level['correct'],
-                        );
-                      },
-                      child: Text(entry.value),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+    final result = await Navigator.push<QuizResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => QuizScreen(
+          levelIndex: index,
+          levelTitle: level['title'] as String,
+          missedIds: List<String>.from(progress.missedQuestionIds),
+        ),
+      ),
     );
 
     if (!mounted || result == null) return;
 
-    if (result) {
+    // مراجعة الأخطاء: نحذف ما أتقنه الطفل ونضيف ما أخطأ فيه
+    final missed = Set<String>.from(progress.missedQuestionIds)
+      ..removeAll(result.masteredIds)
+      ..addAll(result.missedIds);
+    progress.missedQuestionIds = missed.take(150).toList();
+
+    if (result.passed) {
+      final isNewCompletion = index == completedLevels;
+
       setState(() {
-        points += 20;
-        if (completedLevels == index) {
+        if (isNewCompletion) {
+          points += 20;
           completedLevels++;
+        } else {
+          points += 5;
         }
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أحسنت يا بطل! حصلت على 20 نقطة ⭐')),
+      await saveProgress();
+
+      if (!mounted) return;
+
+      showMessage(
+        context,
+        isNewCompletion
+            ? 'أحسنت يا بطل! حصلت على 20 نقطة ⭐'
+            : 'مراجعة رائعة! +5 نقاط 💚',
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('حاول مرة أخرى، أنت تستطيع! 💚')),
-      );
+      await saveProgress();
+
+      if (!mounted) return;
+
+      showMessage(context, 'اقتربت! راجع الشرح وحاول مرة أخرى، سكريتو معك 💚');
     }
+  }
+
+  Future<void> openHeroGame() async {
+    final result = await Navigator.push<HeroGameResult>(
+      context,
+      MaterialPageRoute(builder: (_) => const HeroGameScreen()),
+    );
+
+    if (!mounted || result == null) return;
+
+    final canReward = progress.gameRewardDate != ProgressService.today;
+    final earned = canReward ? result.correct * 5 : 0;
+
+    setState(() {
+      points += earned;
+      if (result.correct > progress.bestGameScore) {
+        progress.bestGameScore = result.correct;
+      }
+      if (earned > 0) {
+        progress.gameRewardDate = ProgressService.today;
+      }
+    });
+
+    await saveProgress();
+
+    if (!mounted) return;
+
+    showMessage(
+      context,
+      earned > 0
+          ? 'حصلت على $earned نقطة من اللعبة ⭐'
+          : 'تدريب رائع! نقاط اللعبة تُحسب مرة واحدة كل يوم 💚',
+    );
+  }
+
+  Widget buildStreakAndGame() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF4DD),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text(
+            '🔥 سلسلة أيامك: ${progress.streak} ${progress.streak == 1 ? 'يوم' : 'أيام'}',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(17),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFB9D9C3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '🎮 لعبة: بطل الهبوط والارتفاع',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF315F49),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'تصرف كالأبطال في مواقف حقيقية!'
+                '${progress.bestGameScore > 0 ? '\nأفضل نتيجة: ${progress.bestGameScore} من 6' : ''}',
+                style: const TextStyle(color: Colors.black54, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                style: buttonStyle(),
+                onPressed: openHeroGame,
+                icon: const Icon(Icons.sports_esports_rounded),
+                label: const Text('العب الآن'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget buildBadge({
+    required String title,
+    required String description,
+    required IconData icon,
+    required bool unlocked,
+  }) {
+    return Container(
+      width: 145,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: unlocked ? const Color(0xFFE4F1E7) : const Color(0xFFF0F2F0),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: unlocked ? const Color(0xFFB9D9C3) : const Color(0xFFE0E5E1),
+        ),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            unlocked ? icon : Icons.lock_outline_rounded,
+            size: 32,
+            color: unlocked ? forestGreen : Colors.grey,
+          ),
+          const SizedBox(height: 8),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          Text(
+            unlocked ? description : 'لم تُفتح بعد',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
     return Scaffold(
+      backgroundColor: const Color(0xFFF3F8F3),
       appBar: AppBar(
-        title: const Text('عالم GlucoHero'),
+        backgroundColor: const Color(0xFFF3F8F3),
+        elevation: 0,
+        title: const Text(
+          'مغامرة سكريتو',
+          style: TextStyle(
+            color: Color(0xFF315F49),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         actions: [
           IconButton(
-            tooltip: 'النقاط',
-            onPressed: () {},
-            icon: const Icon(Icons.stars, color: green),
+            tooltip: 'المساعدة والدعم',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
+            ),
+            icon: const Icon(Icons.info_outline, color: Color(0xFF315F49)),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 14),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE4F1E7),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$points ⭐',
+                  style: const TextStyle(
+                    color: Color(0xFF315F49),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 25),
         children: [
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [purple, Color(0xFF9878D0)],
+                colors: [Color(0xFF75A98A), Color(0xFF477E62)],
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
               ),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(26),
             ),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 38,
-                  backgroundColor: Colors.white,
-                  child: Text(
-                    widget.avatar,
-                    style: const TextStyle(fontSize: 42),
+                Container(
+                  width: 88,
+                  height: 100,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Center(
+                    child: Text(
+                      widget.avatar.isNotEmpty ? widget.avatar : '🦸🏻‍♂️',
+                      style: const TextStyle(fontSize: 48),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 15),
@@ -766,23 +2133,26 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'أهلاً يا بطل! ⭐',
+                        'أنا سكريتو! 💚',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 21,
+                          fontSize: 22,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      const SizedBox(height: 7),
                       Text(
-                        widget.childName,
+                        'أهلاً يا ${widget.childName}',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 17,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
+                      const SizedBox(height: 5),
                       const Text(
-                        'رحلتك التعليمية بدأت!',
-                        style: TextStyle(color: Colors.white70),
+                        'كل يوم مغامرة وإنجاز جديد!',
+                        style: TextStyle(color: Colors.white),
                       ),
                     ],
                   ),
@@ -790,129 +2160,330 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
               ],
             ),
           ),
+
           const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: _statCard('النقاط', '$points ⭐', Icons.stars, green),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _statCard(
-                  'المراحل',
-                  '$completedLevels / ${levels.length}',
-                  Icons.flag,
-                  purple,
+
+          Container(
+            padding: const EdgeInsets.all(17),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'تقدمك في المغامرة',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF315F49),
+                      ),
+                    ),
+                    Text(
+                      '$completedLevels / ${levels.length}',
+                      style: const TextStyle(
+                        color: Color(0xFF477E62),
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 13),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: LinearProgressIndicator(
+                    value: completedLevels / levels.length,
+                    minHeight: 12,
+                    backgroundColor: const Color(0xFFE8EFE9),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      Color(0xFF5B9B78),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Text(
+                  'جمعت $points نقطة حتى الآن ⭐',
+                  style: const TextStyle(color: Colors.black54),
+                ),
+              ],
+            ),
           ),
+
           const SizedBox(height: 25),
+
+          buildStreakAndGame(),
+          const SizedBox(height: 25),
+
           const Text(
-            '🗺️ خريطة المغامرة',
+            '🎯 مهامك اليومية',
             style: TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.bold,
-              color: purple,
+              color: Color(0xFF315F49),
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            'أنجزت ${completedDailyTasks.length} من ${dailyTasks.length} مهام اليوم',
+            style: const TextStyle(color: Colors.black54),
+          ),
+          const SizedBox(height: 13),
+
+          ...dailyTasks.asMap().entries.map((entry) {
+            final index = entry.key;
+            final task = entry.value;
+            final isDone = completedDailyTasks.contains(index);
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(17),
+                border: Border.all(
+                  color: isDone
+                      ? const Color(0xFFB9D9C3)
+                      : const Color(0xFFE5EAE6),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(task['icon'] as IconData, color: forestGreen, size: 27),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      task['title'] as String,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (isDone)
+                    const Icon(Icons.check_circle_rounded, color: forestGreen)
+                  else
+                    TextButton(
+                      onPressed: () => completeDailyTask(index),
+                      child: const Text('+5 ⭐'),
+                    ),
+                ],
+              ),
+            );
+          }),
+
+          const SizedBox(height: 18),
+
+          const Text(
+            '🏅 شارات الأبطال',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF315F49),
             ),
           ),
           const SizedBox(height: 12),
+
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                buildBadge(
+                  title: 'بداية البطل',
+                  description: 'أنهيت أول مرحلة',
+                  icon: Icons.star_rounded,
+                  unlocked: completedLevels >= 1,
+                ),
+                const SizedBox(width: 10),
+                buildBadge(
+                  title: 'مستكشف',
+                  description: 'أنهيت مرحلتين',
+                  icon: Icons.explore_rounded,
+                  unlocked: completedLevels >= 2,
+                ),
+                const SizedBox(width: 10),
+                buildBadge(
+                  title: 'بطل المعرفة',
+                  description: 'أنهيت كل المراحل',
+                  icon: Icons.workspace_premium_rounded,
+                  unlocked: completedLevels >= levels.length,
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 25),
+
+          const Text(
+            '🗺️ خريطة عالم سكريتو',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF315F49),
+            ),
+          ),
+          const SizedBox(height: 7),
+          const Text(
+            'افتح المراحل واحدة تلو الأخرى واجمع النجوم!',
+            style: TextStyle(color: Colors.black54),
+          ),
+          const SizedBox(height: 18),
+
           ...levels.asMap().entries.map((entry) {
             final index = entry.key;
             final level = entry.value;
             final isCompleted = index < completedLevels;
             final isUnlocked = index <= completedLevels;
 
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: ListTile(
-                contentPadding: const EdgeInsets.all(14),
-                leading: CircleAvatar(
-                  backgroundColor: isCompleted
-                      ? green.withValues(alpha: 0.15)
-                      : purple.withValues(alpha: 0.12),
-                  child: Icon(
-                    isCompleted
-                        ? Icons.check
-                        : isUnlocked
-                        ? level['icon'] as IconData
-                        : Icons.lock,
-                    color: isCompleted ? green : purple,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      color: isCompleted
+                          ? const Color(0xFFDDF0E2)
+                          : isUnlocked
+                          ? const Color(0xFF5B9B78)
+                          : const Color(0xFFE7ECE8),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isUnlocked
+                            ? const Color(0xFF5B9B78)
+                            : const Color(0xFFD6DED8),
+                        width: 2,
+                      ),
+                    ),
+                    child: Icon(
+                      isCompleted
+                          ? Icons.check_rounded
+                          : isUnlocked
+                          ? level['icon'] as IconData
+                          : Icons.lock_rounded,
+                      color: isCompleted || isUnlocked
+                          ? const Color(0xFF315F49)
+                          : Colors.grey,
+                      size: 27,
+                    ),
                   ),
-                ),
-                title: Text(
-                  level['title'] as String,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(level['description'] as String),
-                trailing: Icon(
-                  isCompleted
-                      ? Icons.check_circle
-                      : isUnlocked
-                      ? Icons.play_circle_fill
-                      : Icons.lock_outline,
-                  color: isCompleted ? green : purple,
-                ),
-                onTap: isUnlocked ? () => openLevel(index) : null,
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(19),
+                        border: Border.all(
+                          color: isUnlocked
+                              ? const Color(0xFFB9D9C3)
+                              : const Color(0xFFE5EAE6),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            level['title'] as String,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF315F49),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            level['description'] as String,
+                            style: const TextStyle(
+                              color: Colors.black54,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 11),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isUnlocked
+                                    ? const Color(0xFF5B9B78)
+                                    : const Color(0xFFE7ECE8),
+                                foregroundColor: isUnlocked
+                                    ? Colors.white
+                                    : Colors.grey,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                              ),
+                              onPressed: isUnlocked
+                                  ? () => openLevel(index)
+                                  : null,
+                              icon: Icon(
+                                isCompleted
+                                    ? Icons.check_circle
+                                    : isUnlocked
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.lock_outline,
+                              ),
+                              label: Text(
+                                isCompleted
+                                    ? 'إعادة المرحلة'
+                                    : isUnlocked
+                                    ? 'ابدأ المرحلة'
+                                    : 'مغلقة',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             );
           }),
-          const SizedBox(height: 12),
+
+          const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(17),
             decoration: BoxDecoration(
-              color: green.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(18),
+              color: const Color(0xFFE4F1E7),
+              borderRadius: BorderRadius.circular(20),
             ),
-            child: const Column(
+            child: const Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '🎯 مهمتك اليوم',
-                  style: TextStyle(
-                    color: green,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
+                Text('💚', style: TextStyle(fontSize: 27)),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'رسالة سكريتو',
+                        style: TextStyle(
+                          color: Color(0xFF315F49),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'أنت بطل! تعلم كل يوم واطلب المساعدة من ولي أمرك وفريق الرعاية عندما تحتاج إليها.',
+                      ),
+                    ],
                   ),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'تعلم معلومة جديدة عن صحتك، واسأل ولي أمرك أو فريق الرعاية عندما تحتاج إلى المساعدة.',
                 ),
               ],
             ),
           ),
           const SizedBox(height: 18),
           const Text(
-            'محتوى تعليمي للتوعية فقط، ولا يقدم تشخيصًا أو تعليمات علاجية أو جرعات دواء.',
+            'سكريتو لعبة تعليمية للتوعية فقط، ولا يقدم تشخيصًا أو تعليمات علاجية أو جرعات دواء.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statCard(String title, String value, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              color: color,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          Text(title),
         ],
       ),
     );
@@ -923,7 +2494,7 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
 
 ButtonStyle buttonStyle() {
   return ElevatedButton.styleFrom(
-    backgroundColor: purple,
+    backgroundColor: forestGreen,
     foregroundColor: Colors.white,
     minimumSize: const Size(double.infinity, 55),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
