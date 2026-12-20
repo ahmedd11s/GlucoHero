@@ -114,6 +114,7 @@ service cloud.firestore {
         return d.keys().hasOnly([
             'points', 'completedLevels', 'streak', 'lastActiveDate',
             'tasksDate', 'tasks', 'bestGameScore', 'gameRewardDate',
+            'bestCarbScore', 'carbRewardDate',
             'missedQuestionIds', 'updatedAt'
           ])
           && d.points is int && d.points >= 0 && d.points <= 100000
@@ -124,6 +125,8 @@ service cloud.firestore {
           && d.tasks is list && d.tasks.size() <= 10
           && d.bestGameScore is int && d.bestGameScore >= 0 && d.bestGameScore <= 20
           && d.gameRewardDate is string && d.gameRewardDate.size() <= 10
+          && d.bestCarbScore is int && d.bestCarbScore >= 0 && d.bestCarbScore <= 20
+          && d.carbRewardDate is string && d.carbRewardDate.size() <= 10
           && d.missedQuestionIds is list && d.missedQuestionIds.size() <= 150
           && d.updatedAt is timestamp;
       }
