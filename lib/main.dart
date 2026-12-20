@@ -46,8 +46,92 @@ class GlucoHeroApp extends StatelessWidget {
       ),
       home: const Directionality(
         textDirection: TextDirection.rtl,
-        child: WelcomeScreen(),
+        child: AuthGate(),
       ),
+    );
+  }
+}
+
+// يفتح التطبيق على الشاشة المناسبة: لو المستخدم مسجّل دخول قبل كده
+// يدخله على لوحته مباشرة، وإلا يعرض شاشة الترحيب.
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key});
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  late final Future<Widget> target;
+
+  @override
+  void initState() {
+    super.initState();
+    target = resolve();
+  }
+
+  Future<Widget> resolve() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const WelcomeScreen();
+
+    try {
+      final profile = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final data = profile.data();
+
+      if (!profile.exists || data == null) {
+        await FirebaseAuth.instance.signOut();
+        return const WelcomeScreen();
+      }
+
+      final role = data['role'] as String? ?? '';
+      final status = data['status'] as String? ?? '';
+
+      if (role == 'parent') {
+        try {
+          await user.reload();
+        } catch (_) {}
+        final fresh = FirebaseAuth.instance.currentUser;
+        if (fresh == null || !fresh.emailVerified) {
+          await FirebaseAuth.instance.signOut();
+          return const WelcomeScreen();
+        }
+      }
+
+      if (status != 'active' && role != 'parent') {
+        await FirebaseAuth.instance.signOut();
+        return const WelcomeScreen();
+      }
+
+      if (role == 'child') {
+        return ChildDashboardScreen(
+          childName: data['name'] as String? ?? 'البطل',
+          avatar: data['avatar'] as String? ?? '🦸',
+        );
+      }
+
+      return DashboardScreen(
+        role: role,
+        userName: data['name'] as String? ?? 'مستخدم',
+      );
+    } catch (_) {
+      // مشكلة اتصال: نعرض شاشة الترحيب ونترك الحساب كما هو
+      return const WelcomeScreen();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Widget>(
+      future: target,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
+        return snap.data ?? const WelcomeScreen();
+      },
     );
   }
 }
@@ -1854,6 +1938,21 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
     ProgressService.save(progress);
   }
 
+  Future<void> logout() async {
+    await FirebaseAuth.instance.signOut();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const Directionality(
+          textDirection: TextDirection.rtl,
+          child: WelcomeScreen(),
+        ),
+      ),
+      (_) => false,
+    );
+  }
+
   Future<void> completeDailyTask(int index) async {
     if (completedDailyTasks.contains(index)) return;
 
@@ -2144,6 +2243,11 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
               MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
             ),
             icon: const Icon(Icons.info_outline, color: Color(0xFF315F49)),
+          ),
+          IconButton(
+            tooltip: 'تسجيل الخروج',
+            onPressed: logout,
+            icon: const Icon(Icons.logout_rounded, color: Color(0xFF315F49)),
           ),
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 14),
