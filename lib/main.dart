@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'carb_game_screen.dart';
 import 'hero_game_screen.dart';
 import 'progress_service.dart';
 import 'quiz_bank.dart';
@@ -1957,6 +1958,76 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
     );
   }
 
+  Future<void> openCarbGame() async {
+    final result = await Navigator.push<CarbGameResult>(
+      context,
+      MaterialPageRoute(builder: (_) => const CarbGameScreen()),
+    );
+
+    if (!mounted || result == null) return;
+
+    final canReward = progress.carbRewardDate != ProgressService.today;
+    final earned = canReward ? result.correct * 3 : 0;
+
+    setState(() {
+      points += earned;
+      if (result.correct > progress.bestCarbScore) {
+        progress.bestCarbScore = result.correct;
+      }
+      if (earned > 0) {
+        progress.carbRewardDate = ProgressService.today;
+      }
+    });
+
+    await saveProgress();
+
+    if (!mounted) return;
+
+    showMessage(
+      context,
+      earned > 0
+          ? 'حصلت على $earned نقطة من اللعبة ⭐'
+          : 'تدريب رائع! نقاط اللعبة تُحسب مرة واحدة كل يوم 💚',
+    );
+  }
+
+  Widget buildCarbGameCard() {
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFB9D9C3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '🍽️ لعبة: طبق سكريتو',
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF315F49),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'اكتشف الكربوهيدرات واصنع طبقًا متوازنًا!'
+            '${progress.bestCarbScore > 0 ? '\nأفضل نتيجة: ${progress.bestCarbScore} من 11' : ''}',
+            style: const TextStyle(color: Colors.black54, height: 1.5),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            style: buttonStyle(),
+            onPressed: openCarbGame,
+            icon: const Icon(Icons.restaurant_rounded),
+            label: const Text('العب الآن'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget buildStreakAndGame() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2216,6 +2287,8 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
           const SizedBox(height: 25),
 
           buildStreakAndGame(),
+          const SizedBox(height: 14),
+          buildCarbGameCard(),
           const SizedBox(height: 25),
 
           const Text(

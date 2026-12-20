@@ -15,6 +15,8 @@ class ChildProgress {
   List<int> tasks;
   int bestGameScore;
   String gameRewardDate;
+  int bestCarbScore;
+  String carbRewardDate;
   List<String> missedQuestionIds;
 
   /// false لو فشل تحميل التقدم، فلا نكتب فوق بيانات قد تكون موجودة.
@@ -29,6 +31,8 @@ class ChildProgress {
     List<int>? tasks,
     this.bestGameScore = 0,
     this.gameRewardDate = '',
+    this.bestCarbScore = 0,
+    this.carbRewardDate = '',
     List<String>? missedQuestionIds,
     this.canSave = true,
   }) : tasks = tasks ?? <int>[],
@@ -45,6 +49,8 @@ class ChildProgress {
       tasks: ((m['tasks'] as List?) ?? const []).map(asInt).toList(),
       bestGameScore: asInt(m['bestGameScore']),
       gameRewardDate: (m['gameRewardDate'] as String?) ?? '',
+      bestCarbScore: asInt(m['bestCarbScore']),
+      carbRewardDate: (m['carbRewardDate'] as String?) ?? '',
       missedQuestionIds: ((m['missedQuestionIds'] as List?) ?? const [])
           .map((e) => e.toString())
           .toList(),
@@ -60,6 +66,8 @@ class ChildProgress {
     'tasks': tasks,
     'bestGameScore': bestGameScore,
     'gameRewardDate': gameRewardDate,
+    'bestCarbScore': bestCarbScore,
+    'carbRewardDate': carbRewardDate,
     'missedQuestionIds': missedQuestionIds,
     'updatedAt': FieldValue.serverTimestamp(),
   };
