@@ -53,3 +53,8 @@ backup_before_cleanup_20261201/
 
 # Local backups
 *.backup
+
+# Local delivery and backup files
+/backups/
+/delivery/
+/GlucoHero-ALL-SOURCE.zip
