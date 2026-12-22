@@ -2,6 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+
+import 'dart:async';
+
+import 'medication_reminder_service.dart';
+
 import 'carb_game_screen.dart';
 import 'hero_game_screen.dart';
 import 'progress_service.dart';
@@ -14,6 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await MedicationReminderService.instance.initialize();
 
   runApp(const GlucoHeroApp());
 }
@@ -128,7 +134,9 @@ class _AuthGateState extends State<AuthGate> {
       future: target,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
         return snap.data ?? const WelcomeScreen();
       },
@@ -1727,7 +1735,19 @@ class DashboardScreen extends StatelessWidget {
                       ),
                       title: Text(data['name'] as String? ?? 'طفل'),
                       subtitle: ChildProgressSummary(childUid: child.id),
-                      trailing: const Icon(Icons.verified, color: forestGreen),
+                      trailing: const Icon(
+                        Icons.medication_outlined,
+                        color: forestGreen,
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MedicationScheduleScreen(
+                            childUid: child.id,
+                            childName: data['name'] as String? ?? 'الطفل',
+                          ),
+                        ),
+                      ),
                     ),
                   );
                 }),
@@ -1864,6 +1884,497 @@ class DashboardScreen extends StatelessWidget {
   }
 }
 
+// جدول الأدوية الخاص بكل طفل - يديره ولي الأمر المرتبط به.
+class MedicationScheduleScreen extends StatefulWidget {
+  final String childUid;
+  final String childName;
+
+  const MedicationScheduleScreen({
+    super.key,
+    required this.childUid,
+    required this.childName,
+  });
+
+  @override
+  State<MedicationScheduleScreen> createState() =>
+      _MedicationScheduleScreenState();
+}
+
+class _MedicationScheduleScreenState extends State<MedicationScheduleScreen> {
+  CollectionReference<Map<String, dynamic>> get medications => FirebaseFirestore
+      .instance
+      .collection('users')
+      .doc(widget.childUid)
+      .collection('medications');
+
+  Future<void> addMedication() async {
+    final nameController = TextEditingController();
+    final instructionsController = TextEditingController();
+    TimeOfDay selectedTime = TimeOfDay.now();
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('إضافة موعد دواء'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم الدواء',
+                    prefixIcon: Icon(Icons.medication),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: instructionsController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'تعليمات الطبيب (اختياري)',
+                    hintText: 'اكتب التعليمات كما وصفها الطبيب',
+                    prefixIcon: Icon(Icons.notes),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showTimePicker(
+                      context: dialogContext,
+                      initialTime: selectedTime,
+                    );
+                    if (picked != null) {
+                      setDialogState(() => selectedTime = picked);
+                    }
+                  },
+                  icon: const Icon(Icons.access_time),
+                  label: Text('الموعد: ${selectedTime.format(context)}'),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'أدخل بيانات الدواء ومواعيده طبقًا لوصفة الطبيب فقط. '
+                  'التطبيق لا يحدد الجرعات أو يعدّل العلاج.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: buttonStyle(),
+              onPressed: () async {
+                final name = nameController.text.trim();
+                if (name.isEmpty) {
+                  showMessage(dialogContext, 'اكتب اسم الدواء أولاً');
+                  return;
+                }
+
+                Navigator.pop(dialogContext);
+
+                try {
+                  await medications.add({
+                    'name': name,
+                    'instructions': instructionsController.text.trim(),
+                    'time': selectedTime.format(context),
+                    'timeMinutes': selectedTime.hour * 60 + selectedTime.minute,
+                    'createdAt': FieldValue.serverTimestamp(),
+                  });
+
+                  if (mounted) {
+                    showMessage(context, 'تم حفظ موعد الدواء');
+                  }
+                } on FirebaseException catch (e) {
+                  if (mounted) {
+                    showMessage(
+                      context,
+                      'تعذر حفظ الموعد: ${e.message ?? e.code}',
+                    );
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    showMessage(context, 'حدث خطأ أثناء حفظ الموعد');
+                  }
+                }
+              },
+              child: const Text('حفظ الموعد'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    nameController.dispose();
+    instructionsController.dispose();
+  }
+
+  Future<void> editMedication(
+    String medicationId,
+    Map<String, dynamic> data,
+  ) async {
+    final nameController = TextEditingController(
+      text: data['name'] as String? ?? '',
+    );
+    final instructionsController = TextEditingController(
+      text: data['instructions'] as String? ?? '',
+    );
+
+    final existingTime = data['time'] as String? ?? 'غير محدد';
+    final existingTimeMinutes = data['timeMinutes'] as int?;
+
+    int? parseStoredTime(String value) {
+      var normalized = value.trim().toLowerCase();
+
+      const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+      const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+
+      normalized = normalized.replaceAllMapped(
+        RegExp(r'[٠-٩]'),
+        (match) => arabicDigits.indexOf(match[0]!).toString(),
+      );
+      normalized = normalized.replaceAllMapped(
+        RegExp(r'[۰-۹]'),
+        (match) => persianDigits.indexOf(match[0]!).toString(),
+      );
+
+      normalized = normalized.replaceAll(RegExp(r'\s+'), '');
+
+      final match = RegExp(r'^(\d{1,2}):(\d{2})(ص|م|am|pm)?$')
+          .firstMatch(normalized);
+
+      if (match == null) return null;
+
+      var hour = int.tryParse(match.group(1)!);
+      final minute = int.tryParse(match.group(2)!);
+      final suffix = match.group(3);
+
+      if (hour == null || minute == null || minute > 59) {
+        return null;
+      }
+
+      if (suffix != null) {
+        if (hour < 1 || hour > 12) return null;
+        if (suffix == 'م' || suffix == 'pm') {
+          if (hour != 12) hour += 12;
+        } else if (hour == 12) {
+          hour = 0;
+        }
+      } else if (hour > 23) {
+        return null;
+      }
+
+      return hour * 60 + minute;
+    }
+
+    final preservedMinutes =
+        existingTimeMinutes ?? parseStoredTime(existingTime);
+
+    TimeOfDay selectedTime = preservedMinutes == null
+        ? TimeOfDay.now()
+        : TimeOfDay(
+            hour: preservedMinutes ~/ 60,
+            minute: preservedMinutes % 60,
+          );
+    bool timeChanged = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('تعديل موعد الدواء'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم الدواء',
+                    prefixIcon: Icon(Icons.medication),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: instructionsController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'تعليمات الطبيب (اختياري)',
+                    hintText: 'اكتب التعليمات كما وصفها الطبيب',
+                    prefixIcon: Icon(Icons.notes),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showTimePicker(
+                      context: dialogContext,
+                      initialTime: selectedTime,
+                    );
+                    if (picked != null) {
+                      setDialogState(() {
+                        selectedTime = picked;
+                        timeChanged = true;
+                      });
+                    }
+                  },
+                  icon: const Icon(Icons.access_time),
+                  label: Text(
+                    timeChanged
+                        ? 'الموعد: ${selectedTime.format(dialogContext)}'
+                        : 'الموعد الحالي: $existingTime',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'تأكد من مطابقة البيانات لتعليمات الطبيب. '
+                  'التطبيق لا يحدد الجرعات أو يعدّل العلاج.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: buttonStyle(),
+              onPressed: () async {
+                final name = nameController.text.trim();
+
+                if (name.isEmpty) {
+                  showMessage(dialogContext, 'اكتب اسم الدواء أولاً');
+                  return;
+                }
+
+                final updatedTime = timeChanged
+                    ? selectedTime.format(dialogContext)
+                    : existingTime;
+
+                Navigator.pop(dialogContext);
+
+                try {
+                  final updateData = <String, dynamic>{
+                    'name': name,
+                    'instructions': instructionsController.text.trim(),
+                    'time': updatedTime,
+                  };
+
+                  if (timeChanged) {
+                    updateData['timeMinutes'] =
+                        selectedTime.hour * 60 + selectedTime.minute;
+                  } else if (preservedMinutes != null) {
+                    updateData['timeMinutes'] = preservedMinutes;
+                  }
+
+                  await medications.doc(medicationId).update(updateData);
+
+                  if (mounted) {
+                    showMessage(context, 'تم تعديل موعد الدواء');
+                  }
+                } on FirebaseException catch (e) {
+                  if (mounted) {
+                    showMessage(
+                      context,
+                      'تعذر تعديل الموعد: ${e.message ?? e.code}',
+                    );
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    showMessage(context, 'حدث خطأ أثناء تعديل الموعد');
+                  }
+                }
+              },
+              child: const Text('حفظ التعديلات'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    nameController.dispose();
+    instructionsController.dispose();
+  }
+
+  Future<void> deleteMedication(String medicationId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف الموعد'),
+        content: const Text('هل تريد حذف موعد الدواء؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      await medications.doc(medicationId).delete();
+      if (mounted) showMessage(context, 'تم حذف الموعد');
+    } on FirebaseException catch (e) {
+      if (mounted) {
+        showMessage(context, 'تعذر الحذف: ${e.message ?? e.code}');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('أدوية ${widget.childName}')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: addMedication,
+        backgroundColor: forestGreen,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة موعد'),
+      ),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: medications.snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'تعذر تحميل جدول الأدوية. تحقق من قواعد أمان Firebase.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
+          }
+
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final docs = snapshot.data?.docs ?? [];
+
+          if (docs.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.medication_outlined,
+                      size: 64,
+                      color: forestGreen,
+                    ),
+                    SizedBox(height: 12),
+                    Text(
+                      'لا توجد مواعيد أدوية مسجلة',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: forestGreen,
+                      ),
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      'اضغط على إضافة موعد لتسجيل بيانات الدواء '
+                      'طبقًا لتعليمات الطبيب.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Text(
+                    'جدول الأدوية الخاص بـ ${widget.childName}',
+                    style: const TextStyle(
+                      color: forestGreen,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17,
+                    ),
+                  ),
+                ),
+              ),
+              ...docs.map((doc) {
+                final data = doc.data();
+                final name = data['name'] as String? ?? 'دواء';
+                final time = data['time'] as String? ?? 'غير محدد';
+                final instructions = data['instructions'] as String? ?? '';
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFE5F1E9),
+                      child: Icon(Icons.medication, color: forestGreen),
+                    ),
+                    title: Text(
+                      name,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('الموعد: $time'),
+                          if (instructions.isNotEmpty)
+                            Text('التعليمات: $instructions'),
+                        ],
+                      ),
+                    ),
+                    isThreeLine: instructions.isNotEmpty,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'تعديل الموعد',
+                          onPressed: () => editMedication(doc.id, data),
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            color: forestGreen,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'حذف الموعد',
+                          onPressed: () => deleteMedication(doc.id),
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.redAccent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class ChildDashboardScreen extends StatefulWidget {
   final String childName;
   final String avatar;
@@ -1884,6 +2395,8 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
   bool isLoading = true;
   List<int> completedDailyTasks = [];
   ChildProgress progress = ChildProgress();
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+  _medicationSubscription;
 
   // المراحل وأسئلتها في lib/quiz_bank.dart
   final List<Map<String, dynamic>> levels = levelsMeta;
@@ -1907,6 +2420,48 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
   void initState() {
     super.initState();
     loadProgress();
+    startMedicationReminderSync();
+  }
+
+  Future<void> startMedicationReminderSync() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    try {
+      await MedicationReminderService.instance.requestPermissions();
+
+      if (!mounted) return;
+
+      await _medicationSubscription?.cancel();
+
+      _medicationSubscription = FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('medications')
+          .snapshots()
+          .listen(
+            (snapshot) async {
+              try {
+                await MedicationReminderService.instance.syncMedications(
+                  snapshot.docs,
+                );
+              } catch (error) {
+                debugPrint('Medication reminder sync failed: $error');
+              }
+            },
+            onError: (error) {
+              debugPrint('Medication stream failed: $error');
+            },
+          );
+    } catch (error) {
+      debugPrint('Medication reminder setup failed: $error');
+    }
+  }
+
+  @override
+  void dispose() {
+    _medicationSubscription?.cancel();
+    super.dispose();
   }
 
   Future<void> loadProgress() async {
