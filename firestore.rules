@@ -20,7 +20,11 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.kind in ['استفسار', 'اقتراح تطوير']
         && request.resource.data.status == 'new'
+        && request.resource.data.subject is string
+        && request.resource.data.subject.size() > 0
+        && request.resource.data.subject.size() <= 120
         && request.resource.data.message is string
+        && request.resource.data.createdAt is timestamp
         && request.resource.data.message.size() >= 8
         && request.resource.data.keys().hasOnly([
           'uid', 'email', 'kind', 'subject',
@@ -169,7 +173,8 @@ service cloud.firestore {
 
         return child.role == 'child'
           && child.status == 'active'
-          && child.parentUid == request.auth.uid;
+          && child.parentUid == request.auth.uid
+          && child.parentEmail == request.auth.token.email;
       }
 
       function childReadingOwnMedications() {

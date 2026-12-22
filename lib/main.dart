@@ -1380,6 +1380,7 @@ class _ContactSupportScreenState extends State<ContactSupportScreen> {
         const SizedBox(height: 18),
         TextField(
           controller: subject,
+          maxLength: 120,
           decoration: const InputDecoration(
             labelText: 'عنوان الرسالة (اختياري)',
             border: OutlineInputBorder(),
