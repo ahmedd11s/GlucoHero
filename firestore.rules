@@ -159,5 +159,67 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // مواعيد الأدوية: ولي الأمر يديرها، والطفل النشط يقرأ مواعيده فقط.
+    match /users/{childId}/medications/{medicationId} {
+      function linkedActiveChild() {
+        let child = get(
+          /databases/$(database)/documents/users/$(childId)
+        ).data;
+
+        return child.role == 'child'
+          && child.status == 'active'
+          && child.parentUid == request.auth.uid;
+      }
+
+      function childReadingOwnMedications() {
+        let child = get(
+          /databases/$(database)/documents/users/$(childId)
+        ).data;
+
+        return signedIn()
+          && request.auth.uid == childId
+          && child.role == 'child'
+          && child.status == 'active';
+      }
+
+      function validMedication(data) {
+        return data.keys().hasOnly([
+            'name', 'instructions', 'time', 'timeMinutes', 'createdAt'
+          ])
+          && data.name is string
+          && data.name.size() > 0
+          && data.name.size() <= 100
+          && data.instructions is string
+          && data.instructions.size() <= 500
+          && data.time is string
+          && data.time.size() <= 30
+          && (
+            !('timeMinutes' in data)
+            || (
+              data.timeMinutes is int
+              && data.timeMinutes >= 0
+              && data.timeMinutes < 1440
+            )
+          )
+          && data.createdAt is timestamp;
+      }
+
+      // الطفل يقرأ مواعيده فقط، وولي الأمر المرتبط يديرها.
+      allow read: if childReadingOwnMedications()
+        || (parentIsVerified() && linkedActiveChild());
+
+      allow create: if parentIsVerified()
+        && linkedActiveChild()
+        && validMedication(request.resource.data);
+
+      allow delete: if parentIsVerified() && linkedActiveChild();
+
+      allow update: if parentIsVerified()
+        && linkedActiveChild()
+        && validMedication(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
   }
 }
