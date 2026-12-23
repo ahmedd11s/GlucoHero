@@ -8,6 +8,7 @@ import 'dart:async';
 import 'medication_reminder_service.dart';
 
 import 'carb_game_screen.dart';
+import 'fun_games_screen.dart';
 import 'hero_game_screen.dart';
 import 'progress_service.dart';
 import 'quiz_bank.dart';
@@ -2987,6 +2988,18 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const ChildMedicationsScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Text('🏎️', style: TextStyle(fontSize: 30)),
+              title: const Text('ملعب سكريتو: عربيات وكورة'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const FunGamesScreen()),
               ),
             ),
           ),
