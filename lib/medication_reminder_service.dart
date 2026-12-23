@@ -181,7 +181,7 @@ class MedicationReminderService {
 
       await _plugin.zonedSchedule(
         id: notificationId,
-        title: 'GlucoHero - تذكير الدواء',
+        title: 'سكريتو - تذكير الدواء',
         body: body,
         scheduledDate: _nextOccurrence(minutes),
         notificationDetails: const NotificationDetails(

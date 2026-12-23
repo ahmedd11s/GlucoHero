@@ -35,7 +35,7 @@ class GlucoHeroApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'GlucoHero',
+      title: 'سكريتو',
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: background,
@@ -161,7 +161,7 @@ class WelcomeScreen extends StatelessWidget {
               const Icon(Icons.favorite, size: 100, color: forestGreen),
               const SizedBox(height: 20),
               const Text(
-                'GlucoHero',
+                'سكريتو',
                 style: TextStyle(
                   fontSize: 38,
                   fontWeight: FontWeight.bold,
@@ -371,7 +371,7 @@ class _LoginScreenState extends State<LoginScreen> {
           const Icon(Icons.lock_person, size: 75, color: forestGreen),
           const SizedBox(height: 20),
           const Text(
-            'أهلاً بعودتك إلى GlucoHero',
+            'أهلاً بعودتك إلى سكريتو',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 23,
@@ -631,7 +631,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         padding: const EdgeInsets.all(22),
         children: [
           const Text(
-            'أهلاً بك في GlucoHero',
+            'أهلاً بك في سكريتو',
             style: TextStyle(
               fontSize: 25,
               fontWeight: FontWeight.bold,
@@ -1250,7 +1250,7 @@ class SupportCenterScreen extends StatelessWidget {
             child: ListTile(
               leading: const Icon(Icons.lightbulb_outline, color: forestGreen),
               title: const Text('اقتراحات لتطوير التطبيق'),
-              subtitle: const Text('شاركنا أفكارك لتحسين GlucoHero'),
+              subtitle: const Text('شاركنا أفكارك لتحسين سكريتو'),
               trailing: const Icon(Icons.chevron_left),
               onTap: () => Navigator.push(
                 context,
@@ -1369,7 +1369,7 @@ class _ContactSupportScreenState extends State<ContactSupportScreen> {
       children: [
         Text(
           widget.kind == 'اقتراح تطوير'
-              ? 'إيه الفكرة اللي تحب تشوفها في GlucoHero؟'
+              ? 'إيه الفكرة اللي تحب تشوفها في سكريتو؟'
               : 'اكتب لنا استفسارك أو المشكلة اللي قابلتك.',
           style: const TextStyle(
             fontSize: 18,
@@ -1427,7 +1427,7 @@ class AboutScreen extends StatelessWidget {
         Icon(Icons.favorite_rounded, color: forestGreen, size: 64),
         SizedBox(height: 14),
         Text(
-          'GlucoHero',
+          'سكريتو',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 28,
@@ -1437,7 +1437,7 @@ class AboutScreen extends StatelessWidget {
         ),
         SizedBox(height: 16),
         Text(
-          'GlucoHero تطبيق تعليمي ومساند يهدف إلى مساعدة الأطفال وأسرهم على التعلم والمتابعة اليومية بطريقة مبسطة ومشجعة، من خلال شخصية سكريتو ومحتوى مناسب للأطفال.',
+          'سكريتو تطبيق تعليمي ومساند يهدف إلى مساعدة الأطفال وأسرهم على التعلم والمتابعة اليومية بطريقة مبسطة ومشجعة، من خلال شخصية سكريتو ومحتوى مناسب للأطفال.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 16, height: 1.7),
         ),
