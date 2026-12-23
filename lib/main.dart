@@ -372,64 +372,141 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  bool hidePassword = true;
+
+  Widget _bubble(String emoji, Alignment at, double size) => Align(
+    alignment: at,
+    child: Text(emoji, style: TextStyle(fontSize: size)),
+  );
+
+  InputDecoration _field(String label, IconData icon, {Widget? suffix}) =>
+      InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: forestGreen),
+        suffixIcon: suffix,
+        filled: true,
+        fillColor: background,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide.none,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('تسجيل الدخول')),
-      body: ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          const Icon(Icons.lock_person, size: 75, color: forestGreen),
-          const SizedBox(height: 20),
-          const Text(
-            'أهلاً بعودتك إلى سكريتو',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 23,
-              fontWeight: FontWeight.bold,
-              color: forestGreen,
-            ),
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        foregroundColor: Colors.white,
+      ),
+      body: Container(
+        height: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF2F6F73), Color(0xFF8BCB9B)],
           ),
-          const SizedBox(height: 25),
-          TextField(
-            controller: email,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'البريد الإلكتروني',
-              prefixIcon: Icon(Icons.email),
-              border: OutlineInputBorder(),
-            ),
+        ),
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              SizedBox(
+                height: 190,
+                child: Stack(
+                  children: [
+                    _bubble('⭐', const Alignment(-0.85, -0.6), 34),
+                    _bubble('🎈', const Alignment(0.85, -0.3), 44),
+                    _bubble('⚽', const Alignment(-0.7, 0.65), 34),
+                    _bubble('🍎', const Alignment(0.65, 0.8), 32),
+                    const Center(
+                      child: CircleAvatar(
+                        radius: 68,
+                        backgroundColor: Color(0xFFFFE08A),
+                        child: Text('🦸', style: TextStyle(fontSize: 80)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Text(
+                'أهلاً يا بطل!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const Text(
+                'مغامرتك مع سكريتو مستنياك',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, color: Colors.white),
+              ),
+              const SizedBox(height: 20),
+              Card(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(32),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: _field('البريد الإلكتروني', Icons.email),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: password,
+                        obscureText: hidePassword,
+                        decoration: _field(
+                          'كلمة المرور',
+                          Icons.lock,
+                          suffix: IconButton(
+                            tooltip: 'إظهار أو إخفاء كلمة المرور',
+                            onPressed: () =>
+                                setState(() => hidePassword = !hidePassword),
+                            icon: Icon(
+                              hidePassword
+                                  ? Icons.visibility
+                                  : Icons.visibility_off,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      ElevatedButton(
+                        style: buttonStyle(),
+                        onPressed: loading ? null : login,
+                        child: Text(
+                          loading ? 'جارٍ تسجيل الدخول...' : 'يلا بينا 🚀',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: loading ? null : resetPassword,
+                        child: const Text('نسيت كلمة المرور؟'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: const Color(0xFF173D2B)),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
+                ),
+                icon: const Icon(Icons.support_agent),
+                label: const Text('الدعم الفني والمساعدة'),
+              ),
+            ],
           ),
-          const SizedBox(height: 15),
-          TextField(
-            controller: password,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'كلمة المرور',
-              prefixIcon: Icon(Icons.lock),
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 25),
-          ElevatedButton(
-            style: buttonStyle(),
-            onPressed: loading ? null : login,
-            child: Text(loading ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'),
-          ),
-          TextButton.icon(
-            onPressed: loading ? null : resetPassword,
-            icon: const Icon(Icons.lock_reset),
-            label: const Text('نسيت كلمة المرور؟'),
-          ),
-          TextButton.icon(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
-            ),
-            icon: const Icon(Icons.support_agent),
-            label: const Text('الدعم الفني والمساعدة'),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -509,6 +586,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final password = TextEditingController();
   final parentEmail = TextEditingController();
   bool loading = false;
+  bool hidePassword = true;
+  final nameFocus = FocusNode();
+  final emailFocus = FocusNode();
+  final passwordFocus = FocusNode();
 
   String get roleName {
     switch (widget.role) {
@@ -525,6 +606,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   @override
   void dispose() {
+    nameFocus.dispose();
+    emailFocus.dispose();
+    passwordFocus.dispose();
     name.dispose();
     email.dispose();
     password.dispose();
@@ -639,67 +723,143 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
   }
 
+  InputDecoration _field(String label, IconData icon, {Widget? suffix}) =>
+      InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: forestGreen),
+        suffixIcon: suffix,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+      );
+
+  // وجه سكريتو وكلامه حسب الخانة اللي بتكتب فيها.
+  (String, String) get _mood {
+    final typedName = name.text.trim();
+    if (passwordFocus.hasFocus) {
+      return hidePassword
+          ? ('🙈', 'غمضت عيني، اكتب براحتك!')
+          : ('🐵', 'ببص من بعيد بس 👀');
+    }
+    if (nameFocus.hasFocus) {
+      return typedName.isEmpty
+          ? ('😊', 'اسمك إيه يا بطل؟')
+          : ('😍', 'اسمك جميل يا $typedName!');
+    }
+    if (emailFocus.hasFocus) return ('🤓', 'اكتب البريد بالظبط');
+    return ('🦸', 'أهلاً بيك! يلا نعمل حسابك');
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text('إنشاء حساب $roleName')),
-      body: ListView(
-        padding: const EdgeInsets.all(22),
+      body: Column(
         children: [
-          const Text(
-            'أهلاً بك في سكريتو',
-            style: TextStyle(
-              fontSize: 25,
-              fontWeight: FontWeight.bold,
-              color: forestGreen,
-            ),
+          // البطل ثابت فوق علشان يفضل ظاهر والكيبورد مفتوح.
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              name,
+              nameFocus,
+              emailFocus,
+              passwordFocus,
+            ]),
+            builder: (context, _) {
+              final (face, words) = _mood;
+              return Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 42,
+                      backgroundColor: const Color(0xFFFFE08A),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(scale: animation, child: child),
+                        child: Text(
+                          face,
+                          key: ValueKey(face),
+                          style: const TextStyle(fontSize: 48),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Card(
+                        color: Colors.white,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Text(
+                            words,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: forestGreen,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
-          const SizedBox(height: 22),
-          TextField(
-            controller: name,
-            decoration: const InputDecoration(
-              labelText: 'الاسم الكامل',
-              prefixIcon: Icon(Icons.person),
-              border: OutlineInputBorder(),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(22),
+              children: [
+                TextField(
+                  controller: name,
+                  focusNode: nameFocus,
+                  decoration: _field('الاسم الكامل', Icons.person),
+                ),
+                const SizedBox(height: 15),
+                TextField(
+                  controller: email,
+                  focusNode: emailFocus,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: _field('البريد الإلكتروني', Icons.email),
+                ),
+                const SizedBox(height: 15),
+                TextField(
+                  controller: password,
+                  focusNode: passwordFocus,
+                  obscureText: hidePassword,
+                  decoration: _field(
+                    'كلمة المرور - 6 أحرف على الأقل',
+                    Icons.lock,
+                    suffix: IconButton(
+                      tooltip: 'إظهار أو إخفاء كلمة المرور',
+                      onPressed: () {
+                        setState(() => hidePassword = !hidePassword);
+                        passwordFocus.requestFocus();
+                      },
+                      icon: Icon(
+                        hidePassword ? Icons.visibility : Icons.visibility_off,
+                      ),
+                    ),
+                  ),
+                ),
+                if (widget.role == 'child') ...[
+                  const SizedBox(height: 15),
+                  TextField(
+                    controller: parentEmail,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: _field('بريد ولي الأمر', Icons.family_restroom),
+                  ),
+                ],
+                const SizedBox(height: 25),
+                ElevatedButton(
+                  style: buttonStyle(),
+                  onPressed: loading ? null : register,
+                  child: Text(
+                    loading ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب 🚀',
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 15),
-          TextField(
-            controller: email,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'البريد الإلكتروني',
-              prefixIcon: Icon(Icons.email),
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 15),
-          TextField(
-            controller: password,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'كلمة المرور - 6 أحرف على الأقل',
-              prefixIcon: Icon(Icons.lock),
-              border: OutlineInputBorder(),
-            ),
-          ),
-          if (widget.role == 'child') ...[
-            const SizedBox(height: 15),
-            TextField(
-              controller: parentEmail,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'بريد ولي الأمر',
-                prefixIcon: Icon(Icons.family_restroom),
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-          const SizedBox(height: 25),
-          ElevatedButton(
-            style: buttonStyle(),
-            onPressed: loading ? null : register,
-            child: Text(loading ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب'),
           ),
         ],
       ),
