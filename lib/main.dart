@@ -50,10 +50,9 @@ class GlucoHeroApp extends StatelessWidget {
           centerTitle: true,
         ),
       ),
-      home: const Directionality(
-        textDirection: TextDirection.rtl,
-        child: AuthGate(),
-      ),
+      builder: (context, child) =>
+          Directionality(textDirection: TextDirection.rtl, child: child!),
+      home: const AuthGate(),
     );
   }
 }
@@ -78,7 +77,10 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<Widget> resolve() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return const WelcomeScreen();
+    if (user == null) {
+      await MedicationReminderService.instance.cancelAll();
+      return const WelcomeScreen();
+    }
 
     try {
       final profile = await FirebaseFirestore.instance
@@ -109,6 +111,10 @@ class _AuthGateState extends State<AuthGate> {
       if (status != 'active' && role != 'parent') {
         await FirebaseAuth.instance.signOut();
         return const WelcomeScreen();
+      }
+
+      if (role != 'child') {
+        await MedicationReminderService.instance.cancelAll();
       }
 
       if (role == 'child') {
@@ -317,6 +323,10 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       }
 
+      if (role != 'child') {
+        await MedicationReminderService.instance.cancelAll();
+      }
+
       if (!mounted) return;
 
       if (role == 'child') {
@@ -497,6 +507,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final email = TextEditingController();
   final password = TextEditingController();
   final parentEmail = TextEditingController();
+  bool loading = false;
 
   String get roleName {
     switch (widget.role) {
@@ -534,6 +545,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
 
     UserCredential? createdAccount;
+    setState(() => loading = true);
 
     try {
       createdAccount = await FirebaseAuth.instance
@@ -571,29 +583,30 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         return;
       }
 
+      if (widget.role == 'teacher' || widget.role == 'specialist') {
+        await FirebaseAuth.instance.signOut();
+        if (!mounted) return;
+        showMessage(context, 'تم إنشاء الحساب، وهو الآن في انتظار مراجعة الإدارة.');
+        Navigator.popUntil(context, (route) => route.isFirst);
+        return;
+      }
+
       if (!mounted) return;
 
       showMessage(context, 'تم إنشاء الحساب وحفظ البيانات بنجاح');
 
-      if (widget.role == 'child') {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AvatarScreen(
-              childName: name.text.trim(),
-              parentEmail: parentEmail.text.trim(),
-            ),
+      final childName = name.text.trim();
+      final guardianEmail = parentEmail.text.trim();
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AvatarScreen(
+            childName: childName,
+            parentEmail: guardianEmail,
           ),
-        );
-      } else {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) =>
-                DashboardScreen(role: widget.role, userName: name.text.trim()),
-          ),
-        );
-      }
+        ),
+        (route) => route.isFirst,
+      );
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
 
@@ -620,6 +633,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     } catch (e) {
       if (!mounted) return;
       showMessage(context, 'حدث خطأ غير متوقع أثناء التسجيل');
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
@@ -682,8 +697,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           const SizedBox(height: 25),
           ElevatedButton(
             style: buttonStyle(),
-            onPressed: register,
-            child: const Text('إنشاء الحساب'),
+            onPressed: loading ? null : register,
+            child: Text(loading ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب'),
           ),
         ],
       ),
@@ -1150,24 +1165,13 @@ class _ParentApprovalScreenState extends State<ParentApprovalScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 52),
-                  foregroundColor: forestGreen,
-                ),
-                icon: const Icon(Icons.preview),
-                label: const Text('معاينة لوحة الطفل - تجريبية فقط'),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ChildDashboardScreen(
-                        childName: widget.childName,
-                        avatar: widget.avatar,
-                      ),
-                    ),
-                  );
+              TextButton(
+                onPressed: () async {
+                  await FirebaseAuth.instance.signOut();
+                  if (!context.mounted) return;
+                  Navigator.popUntil(context, (route) => route.isFirst);
                 },
+                child: const Text('العودة للبداية'),
               ),
             ],
           ),
@@ -1390,6 +1394,7 @@ class _ContactSupportScreenState extends State<ContactSupportScreen> {
         const SizedBox(height: 14),
         TextField(
           controller: message,
+          maxLength: 2000,
           minLines: 5,
           maxLines: 8,
           decoration: const InputDecoration(
@@ -1469,6 +1474,7 @@ class DashboardScreen extends StatelessWidget {
   });
 
   Future<void> logout(BuildContext context) async {
+    await MedicationReminderService.instance.cancelAll();
     await FirebaseAuth.instance.signOut();
     if (!context.mounted) return;
     Navigator.pushAndRemoveUntil(
@@ -1553,12 +1559,18 @@ class DashboardScreen extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.psychology_alt_outlined),
                 title: const Text('الأخصائي النفسي'),
-                onTap: () => Navigator.pop(context),
+                onTap: () {
+                  Navigator.pop(context);
+                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                },
               ),
               ListTile(
                 leading: const Icon(Icons.groups_2_outlined),
                 title: const Text('الأخصائي الاجتماعي'),
-                onTap: () => Navigator.pop(context),
+                onTap: () {
+                  Navigator.pop(context);
+                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                },
               ),
               const Divider(),
               ListTile(
@@ -1796,17 +1808,26 @@ class DashboardScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.family_restroom),
               title: const Text('ولي أمر الطفل'),
-              onTap: () => Navigator.pop(context),
+              onTap: () {
+                  Navigator.pop(context);
+                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                },
             ),
             ListTile(
               leading: const Icon(Icons.psychology_alt),
               title: const Text('الأخصائي النفسي'),
-              onTap: () => Navigator.pop(context),
+              onTap: () {
+                  Navigator.pop(context);
+                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                },
             ),
             ListTile(
               leading: const Icon(Icons.groups_2),
               title: const Text('الأخصائي الاجتماعي'),
-              onTap: () => Navigator.pop(context),
+              onTap: () {
+                  Navigator.pop(context);
+                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                },
             ),
             const Divider(),
             ListTile(
@@ -2010,8 +2031,11 @@ class _MedicationScheduleScreenState extends State<MedicationScheduleScreen> {
       ),
     );
 
-    nameController.dispose();
-    instructionsController.dispose();
+    // ننتظر انتهاء حركة إغلاق النافذة قبل التخلص من الـ controllers.
+    Future<void>.delayed(const Duration(seconds: 1), () {
+      nameController.dispose();
+      instructionsController.dispose();
+    });
   }
 
   Future<void> editMedication(
@@ -2199,8 +2223,11 @@ class _MedicationScheduleScreenState extends State<MedicationScheduleScreen> {
       ),
     );
 
-    nameController.dispose();
-    instructionsController.dispose();
+    // ننتظر انتهاء حركة إغلاق النافذة قبل التخلص من الـ controllers.
+    Future<void>.delayed(const Duration(seconds: 1), () {
+      nameController.dispose();
+      instructionsController.dispose();
+    });
   }
 
   Future<void> deleteMedication(String medicationId) async {
@@ -2435,6 +2462,9 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
 
       await _medicationSubscription?.cancel();
 
+      // ربما سجّل المستخدم الخروج أثناء طلب الإذن.
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != user.uid) return;
+
       _medicationSubscription = FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
@@ -2495,6 +2525,9 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
   }
 
   Future<void> logout() async {
+    await _medicationSubscription?.cancel();
+    _medicationSubscription = null;
+    await MedicationReminderService.instance.cancelAll();
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
@@ -2946,6 +2979,18 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
 
           const SizedBox(height: 25),
 
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.medication, color: forestGreen),
+              title: const Text('أدويتي ومواعيدها'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ChildMedicationsScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           buildStreakAndGame(),
           const SizedBox(height: 14),
           buildCarbGameCard(),
@@ -3219,6 +3264,61 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+// شاشة الطفل: عرض مواعيد أدويته فقط (بدون تعديل).
+class ChildMedicationsScreen extends StatelessWidget {
+  const ChildMedicationsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return Scaffold(
+      appBar: AppBar(title: const Text('أدويتي')),
+      body: uid == null
+          ? const Center(child: Text('سجّل الدخول مرة أخرى'))
+          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(uid)
+                  .collection('medications')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Center(child: Text('تعذر تحميل مواعيد الأدوية'));
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final docs = snapshot.data!.docs.toList()
+                  ..sort(
+                    (a, b) => (a.data()['timeMinutes'] as int? ?? 1440)
+                        .compareTo(b.data()['timeMinutes'] as int? ?? 1440),
+                  );
+                if (docs.isEmpty) {
+                  return const Center(child: Text('لا توجد أدوية مسجلة'));
+                }
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: docs.map((doc) {
+                    final data = doc.data();
+                    final instructions = data['instructions'] as String? ?? '';
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.medication, color: forestGreen),
+                        title: Text(data['name'] as String? ?? 'دواء'),
+                        subtitle: Text(
+                          'الموعد: ${data['time'] ?? 'غير محدد'}'
+                          '${instructions.isEmpty ? '' : '\n$instructions'}',
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
     );
   }
 }
