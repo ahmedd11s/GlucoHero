@@ -26,6 +26,7 @@ service cloud.firestore {
         && request.resource.data.message is string
         && request.resource.data.createdAt is timestamp
         && request.resource.data.message.size() >= 8
+        && request.resource.data.message.size() <= 2000
         && request.resource.data.keys().hasOnly([
           'uid', 'email', 'kind', 'subject',
           'message', 'status', 'createdAt'
@@ -141,6 +142,10 @@ service cloud.firestore {
           parentIsVerified()
           && get(/databases/$(database)/documents/users/$(userId)).data.parentEmail
               == request.auth.token.email
+          && get(/databases/$(database)/documents/users/$(userId)).data.parentUid
+              == request.auth.uid
+          && get(/databases/$(database)/documents/users/$(userId)).data.status
+              == 'active'
         );
 
       allow list: if false;
