@@ -19,6 +19,30 @@ class MedicationReminderService {
   bool _initialized = false;
   bool _exactAlarmsAllowed = false;
 
+  // ينفذ المزامنة والإلغاء بالترتيب، حتى لا تعيد مزامنة قديمة تنبيهًا بعد الخروج.
+  Future<void> _queue = Future<void>.value();
+
+  Future<void> _enqueue(Future<void> Function() job) {
+    final next = _queue.then((_) => job());
+    _queue = next.catchError((Object _) {});
+    return next;
+  }
+
+  /// يلغي كل تنبيهات الأدوية على هذا الجهاز.
+  Future<void> cancelAll() => _enqueue(() async {
+    try {
+      if (!_initialized) await initialize();
+      final pending = await _plugin.pendingNotificationRequests();
+      for (final request in pending) {
+        if (request.payload?.startsWith(_payloadPrefix) ?? false) {
+          await _plugin.cancel(id: request.id);
+        }
+      }
+    } catch (error) {
+      debugPrint('Could not cancel medication reminders: $error');
+    }
+  });
+
   Future<void> initialize() async {
     if (_initialized) return;
 
@@ -150,6 +174,10 @@ class MedicationReminderService {
 
   Future<void> syncMedications(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
+  ) => _enqueue(() => _syncMedications(documents));
+
+  Future<void> _syncMedications(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
   ) async {
     if (!_initialized) await initialize();
 
@@ -181,7 +209,7 @@ class MedicationReminderService {
 
       await _plugin.zonedSchedule(
         id: notificationId,
-        title: 'GlucoHero - تذكير الدواء',
+        title: 'سكريتو - تذكير الدواء',
         body: body,
         scheduledDate: _nextOccurrence(minutes),
         notificationDetails: const NotificationDetails(
