@@ -8,6 +8,7 @@ import 'dart:async';
 import 'medication_reminder_service.dart';
 
 import 'carb_game_screen.dart';
+import 'contact_screen.dart';
 import 'extra_screens.dart';
 import 'fun_games_screen.dart';
 import 'pet_screen.dart';
@@ -277,7 +278,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 onPressed: () => open(const AccountTypeScreen()),
                 child: const Text('ابدأ الآن'),
               ),
+              const SizedBox(height: 8),
               TextButton(
+                style: TextButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  minimumSize: const Size(double.infinity, 48),
+                ),
                 onPressed: () => open(const LoginScreen()),
                 child: const Text('لدي حساب بالفعل - تسجيل الدخول'),
               ),
@@ -1683,6 +1689,14 @@ class DashboardScreen extends StatelessWidget {
           title: const Text('لوحة ولي الأمر'),
           actions: [
             IconButton(
+              tooltip: 'التواصل والمتابعة',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ContactScreen()),
+              ),
+              icon: const Icon(Icons.forum_outlined),
+            ),
+            IconButton(
               tooltip: 'تسجيل الخروج',
               onPressed: () => logout(context),
               icon: const Icon(Icons.logout),
@@ -1723,7 +1737,7 @@ class DashboardScreen extends StatelessWidget {
                   Navigator.pop(context);
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const GuidanceScreen()),
+                    MaterialPageRoute(builder: (_) => const ContactScreen()),
                   );
                 },
               ),
@@ -1734,7 +1748,7 @@ class DashboardScreen extends StatelessWidget {
                   Navigator.pop(context);
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const GuidanceScreen()),
+                    MaterialPageRoute(builder: (_) => const ContactScreen()),
                   );
                 },
               ),
@@ -2046,6 +2060,14 @@ class DashboardScreen extends StatelessWidget {
                   builder: (_) =>
                       const ContactSupportScreen(kind: 'اقتراح تطوير'),
                 ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.forum_outlined),
+              title: const Text('التواصل والمتابعة'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ContactScreen()),
               ),
             ),
             const Divider(),
