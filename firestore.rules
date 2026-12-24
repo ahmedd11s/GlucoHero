@@ -52,6 +52,48 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 500;
     }
 
+    match /specialists/{sid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == sid
+        && get(/databases/$(database)/documents/users/$(sid)).data.role == 'specialist'
+        && get(/databases/$(database)/documents/users/$(sid)).data.status == 'active';
+    }
+
+    match /cases/{caseId} {
+      allow read: if request.auth != null
+        && (resource.data.parentUid == request.auth.uid
+          || resource.data.specialistUid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.resource.data.parentUid == request.auth.uid
+        && caseId == request.resource.data.childUid + '_' + request.resource.data.specialistUid
+        && get(/databases/$(database)/documents/users/$(request.resource.data.childUid)).data.parentUid == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.resource.data.childUid)).data.status == 'active'
+        && exists(/databases/$(database)/documents/specialists/$(request.resource.data.specialistUid));
+      allow delete: if request.auth != null
+        && resource.data.parentUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow read: if request.auth != null
+          && (get(/databases/$(database)/documents/cases/$(caseId)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/cases/$(caseId)).data.specialistUid == request.auth.uid);
+        allow create: if request.auth != null
+          && (get(/databases/$(database)/documents/cases/$(caseId)).data.parentUid == request.auth.uid
+            || get(/databases/$(database)/documents/cases/$(caseId)).data.specialistUid == request.auth.uid)
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 500;
+      }
+    }
+
+    // الأخصائي يقرأ تقدم الطفل بعد موافقة ولي الأمر فقط.
+    match /users/{userId}/progress/{docId} {
+      allow get: if request.auth != null
+        && exists(/databases/$(database)/documents/cases/$(userId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/cases/$(userId + '_' + request.auth.uid)).data.parentUid
+          == get(/databases/$(database)/documents/users/$(userId)).data.parentUid;
+    }
+
     match /users/{userId} {
 
       allow create: if signedIn()
