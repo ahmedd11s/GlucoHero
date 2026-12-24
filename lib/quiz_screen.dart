@@ -299,9 +299,8 @@ class _QuizScreenState extends State<QuizScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFFF3F8F3),
         appBar: AppBar(
-          backgroundColor: const Color(0xFFF3F8F3),
+          backgroundColor: Colors.transparent,
           elevation: 0,
           title: Text(
             widget.levelTitle,
