@@ -7,7 +7,6 @@ const _dark = Color(0xFF315F49);
 const _green = Color(0xFF3F8068);
 
 Widget _page(String title, Widget body) => Scaffold(
-  backgroundColor: const Color(0xFFF3F8F3),
   appBar: AppBar(title: Text(title)),
   body: SafeArea(child: body),
 );

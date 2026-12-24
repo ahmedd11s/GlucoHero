@@ -8,7 +8,9 @@ import 'dart:async';
 import 'medication_reminder_service.dart';
 
 import 'carb_game_screen.dart';
+import 'extra_screens.dart';
 import 'fun_games_screen.dart';
+import 'pet_screen.dart';
 import 'hero_game_screen.dart';
 import 'progress_service.dart';
 import 'quiz_bank.dart';
@@ -39,13 +41,24 @@ class GlucoHeroApp extends StatelessWidget {
       title: 'سكريتو',
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: background,
+        scaffoldBackgroundColor: Colors.transparent,
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {TargetPlatform.android: SkyTransitions()},
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 3,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+        ),
         colorScheme: ColorScheme.fromSeed(
           seedColor: forestGreen,
           primary: forestGreen,
           secondary: green,
         ),
         appBarTheme: const AppBarTheme(
+          scrolledUnderElevation: 0,
           backgroundColor: background,
           foregroundColor: forestGreen,
           centerTitle: true,
@@ -153,6 +166,29 @@ class _AuthGateState extends State<AuthGate> {
 
 // Welcome Screen
 
+InputDecoration fancyInput(String label, IconData icon, Widget? suffix) {
+  OutlineInputBorder line(Color color, double width) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(22),
+    borderSide: BorderSide(color: color, width: width),
+  );
+  return InputDecoration(
+    labelText: label,
+    filled: true,
+    fillColor: const Color(0xFFF4FAF5),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+    prefixIcon: Padding(
+      padding: const EdgeInsets.all(8),
+      child: CircleAvatar(
+        backgroundColor: forestGreen,
+        child: Icon(icon, color: Colors.white, size: 20),
+      ),
+    ),
+    suffixIcon: suffix,
+    enabledBorder: line(const Color(0xFFCFE5D5), 1.5),
+    focusedBorder: line(forestGreen, 2.5),
+  );
+}
+
 // يعرض الشخصية: صورة للشخصيات الجديدة، وإيموجي للحسابات القديمة.
 Widget avatarView(String avatar, double size) {
   if (!avatar.startsWith('lib/')) {
@@ -191,7 +227,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F9F1),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -255,6 +290,287 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 }
 
 // Account Type Screen
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  bool loading = false;
+
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  Future<void> resetPassword() async {
+    final address = email.text.trim();
+    if (address.isEmpty) {
+      showMessage(context, 'اكتب بريدك الإلكتروني أولاً');
+      return;
+    }
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: address);
+      if (mounted)
+        showMessage(
+          context,
+          'أرسلنا رابط استعادة كلمة المرور إلى بريدك الإلكتروني',
+        );
+    } on FirebaseAuthException catch (e) {
+      if (mounted)
+        showMessage(
+          context,
+          e.code == 'invalid-email'
+              ? 'البريد الإلكتروني غير صحيح'
+              : 'تعذر إرسال رابط الاستعادة: ${e.message ?? e.code}',
+        );
+    }
+  }
+
+  Future<void> login() async {
+    if (email.text.trim().isEmpty || password.text.isEmpty) {
+      showMessage(context, 'اكتب البريد الإلكتروني وكلمة المرور');
+      return;
+    }
+
+    setState(() => loading = true);
+    try {
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email.text.trim(),
+        password: password.text,
+      );
+
+      final user = credential.user!;
+      final profile = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      if (!profile.exists) {
+        await FirebaseAuth.instance.signOut();
+        throw Exception('بيانات الحساب غير موجودة');
+      }
+
+      final data = profile.data()!;
+      final role = data['role'] as String? ?? '';
+      final status = data['status'] as String? ?? '';
+
+      if (role == 'parent' && !user.emailVerified) {
+        await user.sendEmailVerification();
+        await FirebaseAuth.instance.signOut();
+        if (mounted) {
+          showMessage(
+            context,
+            'لازم تتحقق من بريدك أولاً. أرسلنا لك رابط تحقق جديد.',
+          );
+        }
+        return;
+      }
+
+      if (role == 'child' && status != 'active') {
+        await FirebaseAuth.instance.signOut();
+        if (mounted) {
+          showMessage(
+            context,
+            status == 'rejected'
+                ? 'طلب انضمامك مرفوض. تواصل مع ولي أمرك.'
+                : 'حسابك ينتظر موافقة ولي الأمر.',
+          );
+        }
+        return;
+      }
+
+      if (role == 'teacher' || role == 'specialist') {
+        if (status != 'active') {
+          await FirebaseAuth.instance.signOut();
+          if (mounted) {
+            showMessage(context, 'حسابك ما زال في انتظار مراجعة الإدارة.');
+          }
+          return;
+        }
+      }
+
+      if (role != 'child') {
+        await MedicationReminderService.instance.cancelAll();
+      }
+
+      if (!mounted) return;
+
+      if (role == 'child') {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ChildDashboardScreen(
+              childName: data['name'] as String? ?? 'البطل',
+              avatar: data['avatar'] as String? ?? '🦸',
+            ),
+          ),
+          (_) => false,
+        );
+      } else {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DashboardScreen(
+              role: role,
+              userName: data['name'] as String? ?? 'مستخدم',
+            ),
+          ),
+          (_) => false,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      final message =
+          e.code == 'user-not-found' ||
+              e.code == 'wrong-password' ||
+              e.code == 'invalid-credential'
+          ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة'
+          : e.code == 'invalid-email'
+          ? 'البريد الإلكتروني غير صحيح'
+          : 'تعذر تسجيل الدخول: ${e.message ?? e.code}';
+      showMessage(context, message);
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, 'تعذر تسجيل الدخول: ${e.toString()}');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  bool hidePassword = true;
+
+  Widget _bubble(String emoji, Alignment at, double size) => Align(
+    alignment: at,
+    child: Text(emoji, style: TextStyle(fontSize: size)),
+  );
+
+  InputDecoration _field(String label, IconData icon, {Widget? suffix}) =>
+      fancyInput(label, icon, suffix);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        foregroundColor: Colors.white,
+      ),
+      body: Container(
+        height: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF2F6F73), Color(0xFF8BCB9B)],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ListView(
+              shrinkWrap: true,
+            padding: const EdgeInsets.all(20),
+            children: [
+              SizedBox(
+                height: 150,
+                child: Stack(
+                  children: [
+                    _bubble('⭐', const Alignment(-0.85, -0.6), 34),
+                    _bubble('🎈', const Alignment(0.85, -0.3), 44),
+                    _bubble('⚽', const Alignment(-0.7, 0.65), 34),
+                    _bubble('🍎', const Alignment(0.65, 0.8), 32),
+                    Center(child: avatarView('lib/hero_boy.jpg', 140)),
+                  ],
+                ),
+              ),
+              const Text(
+                'أهلاً يا بطل!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const Text(
+                'مغامرتك مع سكريتو مستنياك',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, color: Colors.white),
+              ),
+              const SizedBox(height: 20),
+              Card(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(32),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: _field('البريد الإلكتروني', Icons.email),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: password,
+                        obscureText: hidePassword,
+                        decoration: _field(
+                          'كلمة المرور',
+                          Icons.lock,
+                          suffix: IconButton(
+                            tooltip: 'إظهار أو إخفاء كلمة المرور',
+                            onPressed: () =>
+                                setState(() => hidePassword = !hidePassword),
+                            icon: Icon(
+                              hidePassword
+                                  ? Icons.visibility
+                                  : Icons.visibility_off,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      ElevatedButton(
+                        style: buttonStyle(),
+                        onPressed: loading ? null : login,
+                        child: Text(
+                          loading ? 'جارٍ تسجيل الدخول...' : 'يلا بينا 🚀',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: loading ? null : resetPassword,
+                        child: const Text('نسيت كلمة المرور؟'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: const Color(0xFF173D2B)),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
+                ),
+                icon: const Icon(Icons.support_agent),
+                label: const Text('الدعم الفني والمساعدة'),
+              ),
+            ],
+          ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class AccountTypeScreen extends StatelessWidget {
   const AccountTypeScreen({super.key});
@@ -466,14 +782,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   InputDecoration _field(String label, IconData icon, {Widget? suffix}) =>
-      InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, color: forestGreen),
-        suffixIcon: suffix,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
-      );
+      fancyInput(label, icon, suffix);
 
   // وجه سكريتو وكلامه حسب الخانة اللي بتكتب فيها.
   (String, String) get _mood {
@@ -549,9 +858,24 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             },
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(22),
-              children: [
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(32),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x333F8068),
+                        blurRadius: 30,
+                        offset: Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
                 TextField(
                   controller: name,
                   focusNode: nameFocus,
@@ -600,7 +924,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     loading ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب 🚀',
                   ),
                 ),
-              ],
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -663,10 +990,9 @@ class _AvatarScreenState extends State<AvatarScreen> {
         : const [Color(0xFFE9A8B9), Color(0xFFB86D91)];
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF2F8F3),
       appBar: AppBar(
         title: const Text('اصنع بطلك'),
-        backgroundColor: const Color(0xFFF2F8F3),
+        backgroundColor: Colors.transparent,
         foregroundColor: forestGreen,
         elevation: 0,
       ),
@@ -1395,7 +1721,10 @@ class DashboardScreen extends StatelessWidget {
                 title: const Text('الأخصائي النفسي'),
                 onTap: () {
                   Navigator.pop(context);
-                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const GuidanceScreen()),
+                  );
                 },
               ),
               ListTile(
@@ -1403,7 +1732,10 @@ class DashboardScreen extends StatelessWidget {
                 title: const Text('الأخصائي الاجتماعي'),
                 onTap: () {
                   Navigator.pop(context);
-                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const GuidanceScreen()),
+                  );
                 },
               ),
               const Divider(),
@@ -1575,7 +1907,22 @@ class DashboardScreen extends StatelessWidget {
                     child: ListTile(
                       leading: avatarView(data['avatar'] as String? ?? '🦸', 42),
                       title: Text(data['name'] as String? ?? 'طفل'),
-                      subtitle: ChildProgressSummary(childUid: child.id),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ChildProgressSummary(childUid: child.id),
+                          TextButton(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    ReadingsScreen(childUid: child.id),
+                              ),
+                            ),
+                            child: const Text('سجل القراءات'),
+                          ),
+                        ],
+                      ),
                       trailing: const Icon(
                         Icons.medication_outlined,
                         color: forestGreen,
@@ -1646,7 +1993,10 @@ class DashboardScreen extends StatelessWidget {
               title: const Text('الأخصائي النفسي'),
               onTap: () {
                   Navigator.pop(context);
-                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const GuidanceScreen()),
+                  );
                 },
             ),
             ListTile(
@@ -1654,7 +2004,10 @@ class DashboardScreen extends StatelessWidget {
               title: const Text('الأخصائي الاجتماعي'),
               onTap: () {
                   Navigator.pop(context);
-                  showMessage(context, 'هذه الخاصية ستُضاف قريبًا');
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const GuidanceScreen()),
+                  );
                 },
             ),
             const Divider(),
@@ -2641,9 +2994,33 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F8F3),
+        drawer: Drawer(
+          child: ListView(children: [
+            ListTile(
+              title: const Text('نصائح الأخصائيين'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const GuidanceScreen()),
+              ),
+            ),
+            ListTile(
+              title: const Text('المساعدة واتصل بنا'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SupportCenterScreen()),
+              ),
+            ),
+            ListTile(
+              title: const Text('من نحن'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AboutScreen()),
+              ),
+            ),
+          ]),
+        ),
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF3F8F3),
+        backgroundColor: Colors.transparent,
         elevation: 0,
         title: const Text(
           'مغامرة سكريتو',
@@ -2819,11 +3196,24 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
           Card(
             child: ListTile(
               leading: const Text('🏎️', style: TextStyle(fontSize: 30)),
-              title: const Text('ملعب سكريتو: عربيات وكورة'),
+              title: const Text('العب', style: TextStyle(fontSize: 26)),
+              subtitle: const Text('عربيات وكورة'),
               trailing: const Icon(Icons.chevron_left),
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const FunGamesScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: avatarView('lib/hero_drop.jpg', 48),
+              title: const Text('بيت سكريتو'),
+              subtitle: const Text('أكّله ونضّفه واشتري له حاجات'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const PetScreen()),
               ),
             ),
           ),
