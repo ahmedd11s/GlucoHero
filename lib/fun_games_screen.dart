@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'progress_service.dart';
+
 const _dark = Color(0xFF315F49);
 const _green = Color(0xFF3F8068);
 
@@ -10,6 +12,14 @@ Widget _page(String title, Widget body) => Scaffold(
   appBar: AppBar(title: Text(title)),
   body: SafeArea(child: body),
 );
+
+/// يضيف نقاط اللعبة (بحد أقصى 20 للمرة) إلى تقدم الطفل.
+Future<void> _reward(int points) async {
+  if (points <= 0) return;
+  final progress = await ProgressService.load('');
+  progress.points += min(points, 20);
+  ProgressService.save(progress);
+}
 
 class FunGamesScreen extends StatelessWidget {
   const FunGamesScreen({super.key});
@@ -37,9 +47,106 @@ class FunGamesScreen extends StatelessWidget {
         children: [
           item('🏎️', 'سباق سكريتو', 'اجمع المفيد وابعد عن المشروبات المسكرة',
               const CarGame()),
+          item('➕', 'لعبة الحساب', 'جمع وطرح واكسب نقاط', const MathGame()),
           item('⚽', 'ضربات الجزاء', 'جاوب صح وسدد على المرمى',
               const PenaltyGame()),
         ],
+      ),
+    );
+  }
+}
+
+// ---------------- لعبة الحساب ----------------
+class MathGame extends StatefulWidget {
+  const MathGame({super.key});
+  @override
+  State<MathGame> createState() => _MathGameState();
+}
+
+class _MathGameState extends State<MathGame> {
+  static const total = 5;
+  final _rng = Random();
+  int round = 0, right = 0, a = 0, b = 0;
+  bool plus = true;
+  List<int> choices = [];
+  String words = 'يلا نحسب!';
+
+  int get answer => plus ? a + b : a - b;
+
+  @override
+  void initState() {
+    super.initState();
+    ask();
+  }
+
+  void ask() {
+    a = _rng.nextInt(10) + 5;
+    b = _rng.nextInt(5) + 1;
+    plus = _rng.nextBool();
+    choices = [answer, answer + 1, answer - 1]..shuffle(_rng);
+  }
+
+  void pick(int value) {
+    setState(() {
+      if (value == answer) {
+        right++;
+        words = 'برافو! 🎉';
+      } else {
+        words = 'الإجابة $answer، حاول في اللي بعده';
+      }
+      round++;
+      if (round < total) {
+        ask();
+      } else {
+        _reward(right * 2);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _page(
+      'لعبة الحساب',
+      Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(words, style: const TextStyle(fontSize: 20)),
+            const SizedBox(height: 24),
+            if (round < total) ...[
+              Text(
+                '$a ${plus ? '+' : '-'} $b = ؟',
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(fontSize: 48, color: _dark),
+              ),
+              const SizedBox(height: 24),
+              Wrap(
+                spacing: 12,
+                children: [
+                  for (final c in choices)
+                    FilledButton(
+                      onPressed: () => pick(c),
+                      child: Text('$c', style: const TextStyle(fontSize: 26)),
+                    ),
+                ],
+              ),
+            ] else ...[
+              Text(
+                '🏆 $right من $total (+${right * 2} نقطة)',
+                style: const TextStyle(fontSize: 26),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: () => setState(() {
+                  round = 0;
+                  right = 0;
+                  ask();
+                }),
+                child: const Text('العب تاني'),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -104,7 +211,10 @@ class _CarGameState extends State<CarGame> {
           _Item(_rng.nextInt(3), list[_rng.nextInt(list.length)], good),
         );
       }
-      if (lives <= 0) _timer?.cancel();
+      if (lives <= 0) {
+        _timer?.cancel();
+        _reward(score ~/ 2);
+      }
     });
   }
 
@@ -222,6 +332,7 @@ class _PenaltyGameState extends State<PenaltyGame> {
   }
 
   void next() => setState(() {
+    if (index + 1 == _questions.length) _reward(goals * 2);
     index++;
     answeredRight = null;
     shot = null;

@@ -2728,6 +2728,27 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
   }
 
   Future<void> logout() async {
+    // تأكيد حتى لا يخرج الطفل بالخطأ.
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('تسجيل الخروج؟'),
+        content: const Text(
+          'هتحتاج البريد وكلمة المرور علشان تدخل تاني. اسأل ولي أمرك الأول.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('لا، ارجع'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('خروج'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
     await _medicationSubscription?.cancel();
     _medicationSubscription = null;
     await MedicationReminderService.instance.cancelAll();
@@ -3224,7 +3245,7 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const FunGamesScreen()),
-              ),
+              ).then((_) => loadProgress()),
             ),
           ),
           const SizedBox(height: 12),
