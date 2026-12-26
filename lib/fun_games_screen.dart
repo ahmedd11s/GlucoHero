@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'kids_games.dart';
 import 'progress_service.dart';
 
 const _dark = Color(0xFF315F49);
@@ -40,17 +43,38 @@ class FunGamesScreen extends StatelessWidget {
       ),
     );
 
+    // الألعاب حسب اختيار الطفل عند التسجيل.
+    final uid = FirebaseAuth.instance.currentUser?.uid;
     return _page(
       'ملعب سكريتو',
-      ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          item('🏎️', 'سباق سكريتو', 'اجمع المفيد وابعد عن المشروبات المسكرة',
-              const CarGame()),
-          item('➕', 'لعبة الحساب', 'جمع وطرح واكسب نقاط', const MathGame()),
-          item('⚽', 'ضربات الجزاء', 'جاوب صح وسدد على المرمى',
-              const PenaltyGame()),
-        ],
+      FutureBuilder(
+        future: FirebaseFirestore.instance.collection('users').doc(uid).get(),
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final data = snap.data?.data();
+          final girl = data?['gender'] == 'girl' ||
+              '${data?['avatar']}'.contains('girl');
+          return ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              if (girl) ...[
+                item('👩‍🍳', 'مطبخ سكريتو', 'اطبخي أكلات صحية',
+                    const KitchenGame()),
+                item('👗', 'عروستي', 'لبّسيها واختاري الألوان',
+                    const DollGame()),
+              ] else ...[
+                item('🏎️', 'سباق الأبطال', 'اسحب العربية واجمع المية',
+                    const RacingGame()),
+                item('⚽', 'ضربات الجزاء', 'جاوب صح وسدد على المرمى',
+                    const PenaltyGame()),
+              ],
+              item('➕', 'لعبة الحساب', 'جمع وطرح واكسب نقاط',
+                  const MathGame()),
+            ],
+          );
+        },
       ),
     );
   }
