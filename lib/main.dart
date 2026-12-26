@@ -8,6 +8,7 @@ import 'dart:async';
 import 'medication_reminder_service.dart';
 
 import 'carb_game_screen.dart';
+import 'care_screens.dart';
 import 'contact_screen.dart';
 import 'extra_screens.dart';
 import 'fun_games_screen.dart';
@@ -1925,6 +1926,7 @@ class DashboardScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ChildProgressSummary(childUid: child.id),
+                          MoodLine(childUid: child.id),
                           TextButton(
                             onPressed: () => Navigator.push(
                               context,
@@ -3257,6 +3259,27 @@ class _ChildDashboardScreenState extends State<ChildDashboardScreen> {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const PetScreen()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Text('💬', style: TextStyle(fontSize: 30)),
+              title: const Text('إنت حاسس بإيه؟'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MoodScreen()),
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Text('🆘', style: TextStyle(fontSize: 30)),
+              title: const Text('كارت الطوارئ'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => EmergencyCardScreen(childName: widget.childName)),
               ),
             ),
           ),
